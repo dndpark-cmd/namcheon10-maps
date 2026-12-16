@@ -1,0 +1,3144 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>3D 수중지형 · 드론 물골 투하 · 찌흘림 시뮬레이터</title>
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body {
+    margin: 0; padding: 0; width: 100%; height: 100%;
+    overflow: hidden; background: #06121e;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Malgun Gothic", "Apple SD Gothic Neo", sans-serif;
+  }
+  #ig2-root {
+    position: fixed; inset: 0; width: 100%; height: 100%;
+    overflow: hidden; background: #06121e; color: #eaf4ff;
+    user-select: none; -webkit-user-select: none;
+  }
+  #ig2-root.pseudo-fs {
+    position: fixed !important; inset: 0 !important;
+    width: 100vw !important; height: 100vh !important; z-index: 2147483647 !important;
+  }
+  canvas#scene {
+    display: block; width: 100%; height: 100%;
+    cursor: grab; touch-action: none;
+  }
+  canvas#scene:active { cursor: grabbing; }
+  canvas#scene.wheel-pan { cursor: move !important; }
+  canvas#scene.wheel-orbit { cursor: all-scroll !important; }
+
+  /* 상단 2단 플로팅 알약 헤더 */
+  .top-header {
+    position: absolute; top: 10px; left: 10px; right: 92px;
+    z-index: 30; display: flex; flex-direction: column; gap: 6px;
+    pointer-events: none;
+  }
+  .pill-row {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 6px;
+    pointer-events: none;
+  }
+  .pill-row > * { pointer-events: auto; }
+
+  .loc-pill {
+    display: inline-flex; align-items: center; gap: 7px;
+    background: rgba(9, 20, 34, 0.90); border: 1px solid rgba(100, 155, 210, 0.35);
+    border-radius: 999px; padding: 6px 13px; font-size: 12.5px; font-weight: 800;
+    color: #f8fafc; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
+    backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+  }
+  .loc-dot {
+    width: 8px; height: 8px; border-radius: 50%;
+    background: #ffffff; box-shadow: 0 0 8px #38bdf8;
+  }
+
+  .map-group {
+    display: inline-flex; background: rgba(9, 20, 34, 0.90);
+    border: 1px solid rgba(100, 155, 210, 0.34); border-radius: 999px;
+    padding: 2px; gap: 2px; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.42);
+  }
+  .map-tab {
+    border: none; background: transparent; color: #94a3b8;
+    font-size: 11.5px; font-weight: 700; padding: 4px 11px;
+    border-radius: 999px; cursor: pointer; transition: 0.15s;
+  }
+  .map-tab.active {
+    background: linear-gradient(135deg, #0284c7, #0ea5e9);
+    color: #ffffff; box-shadow: 0 2px 8px rgba(14, 165, 233, 0.45);
+  }
+
+  .top-pill {
+    display: inline-flex; align-items: center; gap: 5px;
+    background: rgba(11, 24, 40, 0.88); border: 1px solid rgba(100, 155, 210, 0.32);
+    color: #cbd5e1; border-radius: 999px; padding: 5px 11px;
+    font-size: 11.5px; font-weight: 700; cursor: pointer;
+    transition: 0.15s; box-shadow: 0 4px 12px rgba(0, 0, 0, 0.38);
+    backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+    white-space: nowrap;
+  }
+  .top-pill:hover { border-color: rgba(125, 211, 252, 0.65); color: #ffffff; }
+
+  .pill-drift {
+    background: rgba(58, 28, 16, 0.90); border-color: rgba(249, 115, 22, 0.65); color: #fed7aa;
+  }
+  .pill-drift.active {
+    background: linear-gradient(135deg, #9a3412, #ea580c);
+    border-color: #fb923c; color: #ffffff; box-shadow: 0 0 14px rgba(249, 115, 22, 0.55);
+  }
+  .pill-drone {
+    background: rgba(12, 46, 56, 0.92); border-color: rgba(0, 229, 255, 0.65); color: #a5f3fc;
+  }
+  .pill-drone.active {
+    background: linear-gradient(135deg, #0e7490, #0284c7);
+    border-color: #22d3ee; color: #ffffff; box-shadow: 0 0 15px rgba(0, 229, 255, 0.60);
+  }
+  .pill-tide.active {
+    background: rgba(12, 58, 86, 0.94); border-color: #38bdf8;
+    color: #e0f2fe; box-shadow: 0 0 12px rgba(56, 189, 248, 0.35);
+  }
+  .pill-emerald.active {
+    background: rgba(15, 74, 52, 0.92); border-color: rgba(34, 197, 94, 0.72); color: #bbf7d0;
+  }
+  .pill-wheel {
+    background: rgba(20, 38, 68, 0.92); border-color: rgba(96, 165, 250, 0.62); color: #bfdbfe;
+  }
+  .pill-wheel.mode-orbit {
+    background: rgba(48, 26, 78, 0.92); border-color: rgba(192, 132, 252, 0.72); color: #e9d5ff;
+  }
+  .pill-wheel.holding {
+    border-color: #00e5ff; color: #ffffff; box-shadow: 0 0 14px rgba(0, 229, 255, 0.70);
+  }
+
+  /* 우측 상단 나침반 & 전체화면 & 시점원복 */
+  .top-right-stack {
+    position: absolute; top: 10px; right: 10px; z-index: 30;
+    display: flex; flex-direction: column; align-items: flex-end; gap: 6px;
+  }
+  .compass-card {
+    width: 56px; height: 56px; border-radius: 50%;
+    background: rgba(9, 20, 35, 0.90); border: 1px solid rgba(100, 155, 210, 0.36);
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.50);
+    display: flex; align-items: center; justify-content: center;
+    cursor: pointer;
+  }
+  .compass-card canvas { width: 52px; height: 52px; display: block; }
+  .tr-btn {
+    background: rgba(9, 20, 35, 0.90); border: 1px solid rgba(100, 155, 210, 0.36);
+    color: #e2e8f0; border-radius: 8px; padding: 5px 9px;
+    font-size: 11px; font-weight: 700; cursor: pointer;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.42); white-space: nowrap;
+  }
+  .tr-btn:hover { border-color: #38bdf8; color: #ffffff; }
+
+  /* 상단 중앙 시뮬레이션/휠탐색 실시간 배너 */
+  #sim-bar {
+    position: absolute; top: 84px; left: 50%; transform: translateX(-50%);
+    z-index: 28; display: none; align-items: center; gap: 9px;
+    background: rgba(8, 20, 35, 0.93); border: 1px solid rgba(56, 189, 248, 0.62);
+    border-radius: 999px; padding: 6px 14px; font-size: 11.5px; font-weight: 700;
+    color: #f1f5f9; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.58);
+    white-space: nowrap; backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+  }
+  #sim-bar.visible { display: inline-flex; }
+  .sim-dot {
+    width: 8px; height: 8px; border-radius: 50%;
+    background: #22d3ee; box-shadow: 0 0 8px #22d3ee;
+  }
+  .sim-replay {
+    background: rgba(255, 255, 255, 0.12); border: 1px solid rgba(255, 255, 255, 0.25);
+    color: #ffffff; border-radius: 999px; padding: 2px 9px;
+    font-size: 10.5px; font-weight: 700; cursor: pointer;
+  }
+  .sim-replay:hover { background: rgba(56, 189, 248, 0.32); }
+
+  /* 좌측 접이식 제어 패널 */
+  .ctrl-panel {
+    position: absolute; top: 86px; left: 10px; z-index: 25;
+    width: 256px; background: rgba(10, 22, 37, 0.89);
+    border: 1px solid rgba(100, 155, 210, 0.30); border-radius: 14px;
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.56);
+    backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+    overflow: hidden;
+  }
+  .ctrl-hdr {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 9px 13px; cursor: pointer; font-size: 12px; font-weight: 800;
+    color: #f1f5f9; border-bottom: 1px solid rgba(100, 155, 210, 0.18);
+  }
+  .ctrl-panel.collapsed .ctrl-body { display: none; }
+  .ctrl-panel.collapsed { width: auto; min-width: 124px; }
+  .ctrl-panel.collapsed .ctrl-hdr { border-bottom: none; }
+
+  .ctrl-body {
+    padding: 10px 11px 11px; display: flex; flex-direction: column; gap: 8px;
+    max-height: calc(100vh - 185px); overflow-y: auto;
+  }
+  .row-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; }
+  .row-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; }
+
+  .p-btn {
+    background: rgba(20, 36, 58, 0.86); border: 1px solid rgba(100, 155, 210, 0.28);
+    color: #cbd5e1; border-radius: 7px; padding: 6px 4px;
+    font-size: 11px; font-weight: 700; cursor: pointer; text-align: center;
+    transition: 0.14s;
+  }
+  .p-btn:hover { border-color: #38bdf8; color: #ffffff; }
+  .p-btn.active {
+    background: rgba(14, 116, 170, 0.48); border-color: #38bdf8; color: #ffffff;
+  }
+
+  .cta-drift {
+    width: 100%; background: linear-gradient(135deg, rgba(124, 45, 18, 0.92), rgba(180, 72, 18, 0.92));
+    border: 1px solid rgba(251, 146, 60, 0.72); color: #ffedd5;
+    border-radius: 8px; padding: 7px 10px; font-size: 11.5px; font-weight: 800;
+    cursor: pointer; text-align: center; transition: 0.15s;
+  }
+  .cta-drift.active {
+    background: linear-gradient(135deg, #c2410c, #ea580c); color: #ffffff;
+    box-shadow: 0 0 12px rgba(249, 115, 22, 0.50);
+  }
+
+  .cta-drone {
+    width: 100%; background: linear-gradient(135deg, rgba(14, 88, 108, 0.94), rgba(2, 118, 178, 0.94));
+    border: 1px solid rgba(34, 211, 238, 0.78); color: #ecfeff;
+    border-radius: 8px; padding: 7px 10px; font-size: 11.5px; font-weight: 800;
+    cursor: pointer; text-align: center; transition: 0.15s;
+  }
+  .cta-drone.active {
+    background: linear-gradient(135deg, #0891b2, #0284c7); color: #ffffff;
+    box-shadow: 0 0 14px rgba(0, 229, 255, 0.55);
+  }
+
+  .subbox {
+    background: rgba(7, 16, 29, 0.76); border: 1px solid rgba(56, 189, 248, 0.25);
+    border-radius: 9px; padding: 7px 8px; display: flex; flex-direction: column; gap: 5px;
+  }
+  .sb-hdr {
+    display: flex; align-items: center; justify-content: space-between;
+    font-size: 10.5px; font-weight: 800; color: #67e8f9;
+  }
+  .mini-btn {
+    background: rgba(18, 42, 68, 0.92); border: 1px solid rgba(100, 155, 210, 0.32);
+    color: #cbd5e1; border-radius: 5px; padding: 2px 6px;
+    font-size: 10px; font-weight: 700; cursor: pointer;
+  }
+  .mini-btn.active, .mini-btn:hover {
+    background: #0284c7; border-color: #38bdf8; color: #ffffff;
+  }
+
+  .sl-block { display: flex; flex-direction: column; gap: 4px; }
+  .sl-top {
+    display: flex; align-items: center; justify-content: space-between;
+    font-size: 11px; color: #cbd5e1; font-weight: 700;
+  }
+  .sl-val { color: #38bdf8; font-weight: 800; font-variant-numeric: tabular-nums; }
+  .chip-group { display: inline-flex; gap: 3px; }
+  .chip-btn {
+    background: rgba(24, 44, 70, 0.9); border: 1px solid rgba(100, 155, 210, 0.30);
+    color: #bae6fd; border-radius: 5px; padding: 1px 6px;
+    font-size: 10px; font-weight: 800; cursor: pointer;
+  }
+  .chip-btn.active { background: #0284c7; border-color: #38bdf8; color: #ffffff; }
+
+  input[type="range"] {
+    -webkit-appearance: none; appearance: none;
+    width: 100%; height: 5px; border-radius: 999px;
+    background: rgba(51, 78, 108, 0.88); outline: none; margin: 2px 0;
+  }
+  input[type="range"]::-webkit-slider-thumb {
+    -webkit-appearance: none; appearance: none;
+    width: 14px; height: 14px; border-radius: 50%;
+    background: #38bdf8; border: 2px solid #e0f2fe;
+    cursor: pointer; box-shadow: 0 0 6px rgba(56, 189, 248, 0.75);
+  }
+
+  .chk-grid {
+    display: grid; grid-template-columns: 1fr 1fr; gap: 5px 6px;
+    padding-top: 4px; border-top: 1px solid rgba(100, 155, 210, 0.18);
+  }
+  .chk-lbl {
+    display: flex; align-items: center; gap: 5px;
+    font-size: 11px; font-weight: 700; color: #dbeafe;
+    cursor: pointer; white-space: nowrap;
+  }
+  .chk-lbl input { accent-color: #0ea5e9; width: 13px; height: 13px; margin: 0; cursor: pointer; }
+
+  /* 좌측 하단 접이식 단면도 */
+  .prof-pill {
+    position: absolute; left: 10px; bottom: 10px; z-index: 25;
+    display: inline-flex; align-items: center; gap: 6px;
+    background: rgba(10, 22, 37, 0.92); border: 1px solid rgba(100, 155, 210, 0.36);
+    color: #facc15; border-radius: 999px; padding: 7px 14px;
+    font-size: 12px; font-weight: 800; cursor: pointer;
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.50);
+  }
+  .prof-drawer {
+    position: absolute; left: 10px; bottom: 10px; z-index: 26;
+    width: min(440px, calc(100vw - 20px)); background: rgba(9, 20, 35, 0.95);
+    border: 1px solid rgba(100, 155, 210, 0.38); border-radius: 13px;
+    padding: 9px 11px 10px; box-shadow: 0 12px 32px rgba(0, 0, 0, 0.65);
+    display: none;
+  }
+  .prof-drawer.open { display: block; }
+  .prof-hdr {
+    display: flex; align-items: center; justify-content: space-between;
+    font-size: 11.5px; font-weight: 800; color: #e2e8f0; margin-bottom: 5px;
+  }
+  .prof-close {
+    background: rgba(255, 255, 255, 0.1); border: none; color: #cbd5e1;
+    border-radius: 6px; padding: 2px 8px; font-size: 11px; font-weight: 700; cursor: pointer;
+  }
+  #profile-cv {
+    width: 100%; height: 116px; display: block;
+    border-radius: 8px; background: #071423;
+  }
+
+  /* 우측 하단 해저 지형·유속 탐색 HUD 카드 */
+  .hud-card {
+    position: absolute; right: 10px; bottom: 10px; z-index: 24;
+    width: min(326px, calc(100vw - 20px)); background: rgba(9, 20, 35, 0.90);
+    border: 1px solid rgba(100, 155, 210, 0.32); border-radius: 14px;
+    padding: 11px 14px; box-shadow: 0 10px 28px rgba(0, 0, 0, 0.56);
+    backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+  }
+  .hud-r1 {
+    display: flex; align-items: center; justify-content: space-between;
+    gap: 6px; margin-bottom: 5px;
+  }
+  .hud-cap { font-size: 11px; font-weight: 700; color: #94a3b8; }
+  .hud-pt {
+    font-size: 11.5px; font-weight: 800; color: #facc15;
+    text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .hud-r2 {
+    display: flex; align-items: baseline; justify-content: space-between;
+    gap: 8px; margin-bottom: 7px;
+  }
+  .hud-base { font-size: 18px; font-weight: 900; color: #38bdf8; letter-spacing: -0.3px; }
+  .hud-real {
+    background: rgba(14, 116, 170, 0.32); border: 1px solid rgba(56, 189, 248, 0.44);
+    color: #7dd3fc; font-size: 11px; font-weight: 800; padding: 3px 8px; border-radius: 7px;
+  }
+  .hud-r3 {
+    display: flex; align-items: center; justify-content: space-between;
+    font-size: 11.5px; color: #cbd5e1; margin-bottom: 3px; font-weight: 600;
+  }
+  .hud-r3 b { color: #f8fafc; }
+  .hud-r4 {
+    display: flex; align-items: center; justify-content: space-between;
+    font-size: 11.5px; font-weight: 800; color: #22d3ee;
+  }
+  .hud-note {
+    font-size: 10.5px; color: #94a3b8; font-weight: 600;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 185px;
+  }
+
+  @media (max-width: 768px) {
+    .top-header { right: 72px; }
+    .top-pill { padding: 4px 9px; font-size: 10.5px; }
+    .ctrl-panel { top: 112px; width: 238px; }
+    .hud-card { width: min(286px, calc(100vw - 20px)); padding: 9px 11px; }
+    .hud-base { font-size: 15.5px; }
+    #sim-bar { top: auto; bottom: 146px; font-size: 10.5px; max-width: 94vw; overflow: hidden; }
+  }
+</style>
+</head>
+<body>
+<div id="ig2-root">
+  <canvas id="scene"></canvas>
+
+  <!-- A. 상단 2단 플로팅 알약 헤더 -->
+  <div class="top-header">
+    <div class="pill-row">
+      <div class="loc-pill">
+        <span class="loc-dot"></span>
+        <span>이기대 수중물골 포인트</span>
+      </div>
+      <div class="map-group">
+        <button type="button" class="map-tab active" id="btn-map-sat">🛰️ 위성지도</button>
+        <button type="button" class="map-tab" id="btn-map-enc">🗺️ 일반지도</button>
+      </div>
+    </div>
+    <div class="pill-row">
+      <button type="button" class="top-pill pill-drift" id="pill-drift">🎯 찌 흘림 공략</button>
+      <button type="button" class="top-pill pill-drone" id="pill-drone">🛸 드론 투하 80°·95m</button>
+      <button type="button" class="top-pill pill-tide active" id="pill-flood">🌊 들물 000° (+0.4m)</button>
+      <button type="button" class="top-pill pill-tide" id="pill-ebb">🌊 날물 135° (-0.4m)</button>
+      <button type="button" class="top-pill pill-emerald active" id="pill-flow">조류 ON 0.5kt</button>
+      <button type="button" class="top-pill pill-emerald active" id="pill-grid">격자 ON</button>
+      <button type="button" class="top-pill pill-wheel" id="pill-wheel" title="마우스 휠 클릭 드래그 동작 전환 (Shift: 반대동작, Alt: 수직고도, 더블휠: 원복)">🖱️ 휠누름: 자유이동</button>
+      <button type="button" class="top-pill pill-emerald active" id="pill-angler" title="본 발판 낚시인 표시">🎣</button>
+    </div>
+  </div>
+
+  <!-- B. 우측 상단 나침반 & 전체화면 & 시점원복 -->
+  <div class="top-right-stack">
+    <div class="compass-card" id="compass-reset" title="클릭 시 정북/기본 시점 정렬">
+      <canvas id="compass-cv" width="104" height="104"></canvas>
+    </div>
+    <button type="button" class="tr-btn" id="btn-fs">⛶ 전체화면</button>
+    <button type="button" class="tr-btn" id="btn-reset-cam" title="마우스 휠 더블클릭과 동일">⌖ 시점원복</button>
+  </div>
+
+  <!-- C. 실시간 시뮬레이션 / 마우스휠 탐색 상태 배너 -->
+  <div id="sim-bar">
+    <span class="sim-dot" id="sim-dot"></span>
+    <span id="sim-status-txt">시뮬레이션 대기</span>
+    <button type="button" class="sim-replay" id="btn-sim-replay">↻ 재실행</button>
+  </div>
+
+  <!-- D. 좌측 접이식 제어 패널 ([수직 과장] 완전 제거) -->
+  <div class="ctrl-panel" id="ctrl-panel">
+    <div class="ctrl-hdr" id="ctrl-toggle">
+      <span id="ctrl-title">⚙️ 제어 닫기</span>
+      <span id="ctrl-arrow">▾</span>
+    </div>
+    <div class="ctrl-body">
+      <div class="row-3">
+        <button type="button" class="p-btn active" id="btn-v-iso">기본 입체뷰</button>
+        <button type="button" class="p-btn" id="btn-v-top">상공뷰(해도)</button>
+        <button type="button" class="p-btn" id="btn-v-angler">발판 시점뷰</button>
+      </div>
+      <div class="row-2">
+        <button type="button" class="p-btn" id="btn-zoom-in">+ 확대</button>
+        <button type="button" class="p-btn" id="btn-zoom-out">- 축소</button>
+      </div>
+
+      <button type="button" class="cta-drift" id="cta-drift">🎯 찌 흘림 공략 시작</button>
+      <button type="button" class="cta-drone" id="cta-drone">🛸 드론 물골 미끼 투하 시작</button>
+
+      <!-- 드론 투하 제원 서브박스 -->
+      <div class="subbox">
+        <div class="sb-hdr">
+          <span>🛸 드론 타겟 (본 발판 기준)</span>
+          <div style="display:flex; gap:3px;">
+            <button type="button" class="mini-btn" id="btn-drone-def">80°·95m 기본값</button>
+            <button type="button" class="mini-btn" id="btn-cam-follow">🎥 드론추적</button>
+          </div>
+        </div>
+        <div class="sl-block">
+          <div class="sl-top">
+            <span>투하 방위</span>
+            <span class="sl-val" id="lbl-bear">080°</span>
+          </div>
+          <input type="range" id="sl-bear" min="40" max="125" step="1" value="80">
+        </div>
+        <div class="sl-block">
+          <div class="sl-top">
+            <span>투하 거리</span>
+            <span class="sl-val" id="lbl-dist">95m</span>
+          </div>
+          <input type="range" id="sl-dist" min="45" max="135" step="1" value="95">
+        </div>
+      </div>
+
+      <!-- 수면 투명도 + 0% / 65% / 100% 인라인 프리셋 -->
+      <div class="sl-block">
+        <div class="sl-top">
+          <span>수면 투명도 <b class="sl-val" id="lbl-op">65%</b></span>
+          <span class="chip-group">
+            <button type="button" class="chip-btn" data-op="0">0%</button>
+            <button type="button" class="chip-btn active" data-op="65">65%</button>
+            <button type="button" class="chip-btn" data-op="100">100%</button>
+          </span>
+        </div>
+        <input type="range" id="sl-op" min="0" max="100" step="1" value="65">
+      </div>
+
+      <!-- 조위 (물높이) -->
+      <div class="sl-block">
+        <div class="sl-top">
+          <span>조위 (물높이)</span>
+          <span class="sl-val" id="lbl-tide">+0.4m</span>
+        </div>
+        <input type="range" id="sl-tide" min="-0.8" max="0.8" step="0.1" value="0.4">
+      </div>
+
+      <!-- 2x4 체크박스 그리드 -->
+      <div class="chk-grid">
+        <label class="chk-lbl"><input type="checkbox" id="chk-grid" checked> 격자 보기</label>
+        <label class="chk-lbl"><input type="checkbox" id="chk-contour" checked> 등심·측심</label>
+        <label class="chk-lbl"><input type="checkbox" id="chk-flow" checked> 유체 조류</label>
+        <label class="chk-lbl"><input type="checkbox" id="chk-aim" checked> <span id="lbl-chk-aim">080° 조준선</span></label>
+        <label class="chk-lbl"><input type="checkbox" id="chk-angler" checked> 🎣 낚시인</label>
+        <label class="chk-lbl"><input type="checkbox" id="chk-badges" checked> 📍 포인트 배지</label>
+        <label class="chk-lbl"><input type="checkbox" id="chk-fish" checked> 물고기 떼</label>
+        <label class="chk-lbl"><input type="checkbox" id="chk-dpath" checked> 🛸 드론 궤적</label>
+      </div>
+    </div>
+  </div>
+
+  <!-- E. 좌측 하단 접이식 단면도 -->
+  <button type="button" class="prof-pill" id="btn-prof-open">📐 단면도 보기</button>
+  <div class="prof-drawer" id="prof-drawer">
+    <div class="prof-hdr">
+      <span id="prof-title">📐 080° 조준선 수중단면도 (발판 0m → 95m 물골 → 140m)</span>
+      <button type="button" class="prof-close" id="btn-prof-close">닫기 ✕</button>
+    </div>
+    <canvas id="profile-cv" width="420" height="116"></canvas>
+  </div>
+
+  <!-- F. 우측 하단 해저 지형·유속 탐색 HUD 카드 -->
+  <div class="hud-card">
+    <div class="hud-r1">
+      <span class="hud-cap">해저 지형 · 유속 탐색</span>
+      <span class="hud-pt" id="hud-pt">② 80°·95m 핵심 수중물골 (-6.8m·R/S)</span>
+    </div>
+    <div class="hud-r2">
+      <span class="hud-base" id="hud-base">기준 수심 -6.8m</span>
+      <span class="hud-real" id="hud-real">조위 반영 실수심 7.2m</span>
+    </div>
+    <div class="hud-r3">
+      <span>방위·거리: <b id="hud-bd">080° · 95m</b></span>
+      <span>저질: <b id="hud-sub">암반·사니질 (R/S)</b></span>
+    </div>
+    <div class="hud-r4">
+      <span id="hud-flow">국지 유속 0.62 kt (북류 000°)</span>
+      <span class="hud-note" id="hud-note">벤투리 가속 핵심 물골</span>
+    </div>
+  </div>
+</div>
+
+<script>
+(function() {
+  "use strict";
+
+  /* =======================================================================
+     0. 폴리필 & 수학 헬퍼 (최상단 선언 — TDZ 원천 방지)
+     ======================================================================= */
+  function drawRoundRect(c, x, y, w, h, r) {
+    if (w < 0) { x += w; w = -w; }
+    if (h < 0) { y += h; h = -h; }
+    var rr = Math.max(0, Math.min(r, w * 0.5, h * 0.5));
+    c.beginPath();
+    c.moveTo(x + rr, y);
+    c.arcTo(x + w, y, x + w, y + h, rr);
+    c.arcTo(x + w, y + h, x, y + h, rr);
+    c.arcTo(x, y + h, x, y, rr);
+    c.arcTo(x, y, x + w, y, rr);
+    c.closePath();
+  }
+
+  function clamp(v, lo, hi) { return v < lo ? lo : (v > hi ? hi : v); }
+  function lerp(a, b, t) { return a + (b - a) * t; }
+  function smoothstep(e0, e1, x) {
+    var t = clamp((x - e0) / (e1 - e0 || 1), 0, 1);
+    return t * t * (3 - 2 * t);
+  }
+  function pad3(n) {
+    var v = ((Math.round(n) % 360) + 360) % 360;
+    return v < 10 ? "00" + v : (v < 100 ? "0" + v : "" + v);
+  }
+  function hash2(x, z) {
+    var s = Math.sin(x * 12.9898 + z * 78.233) * 43758.5453;
+    return s - Math.floor(s);
+  }
+  function vNoise(x, z) {
+    var xi = Math.floor(x), zi = Math.floor(z);
+    var xf = x - xi, zf = z - zi;
+    var u = xf * xf * (3 - 2 * xf), v = zf * zf * (3 - 2 * zf);
+    var a = hash2(xi, zi), b = hash2(xi + 1, zi);
+    var c = hash2(xi, zi + 1), d = hash2(xi + 1, zi + 1);
+    return lerp(lerp(a, b, u), lerp(c, d, u), v);
+  }
+  function fbm(x, z) {
+    return vNoise(x, z) * 0.55 + vNoise(x * 2.07, z * 2.07) * 0.30 + vNoise(x * 4.13, z * 4.13) * 0.15;
+  }
+  function gauss(x, z, cx, cz, rx, rz, rot) {
+    var co = Math.cos(rot || 0), si = Math.sin(rot || 0);
+    var dx = x - cx, dz = z - cz;
+    var ux = (dx * co + dz * si) / rx;
+    var uz = (-dx * si + dz * co) / rz;
+    var d2 = ux * ux + uz * uz;
+    return d2 > 14 ? 0 : Math.exp(-d2);
+  }
+  function rockFacet(x, z, sc) {
+    var r1 = 1.0 - Math.abs(vNoise(x * sc, z * sc) * 2.0 - 1.0);
+    var r2 = 1.0 - Math.abs(vNoise(x * sc * 2.1 + 5.7, z * sc * 2.1 - 3.4) * 2.0 - 1.0);
+    return r1 * 0.65 + r2 * 0.35;
+  }
+
+  /* =======================================================================
+     1. 실축 월드 상수 (320m x 320m) & 핵심 좌표계
+     ======================================================================= */
+  var root = document.getElementById("ig2-root");
+  var canvas = document.getElementById("scene");
+  var ctx = canvas.getContext("2d");
+  var compassCv = document.getElementById("compass-cv");
+  var compassCtx = compassCv.getContext("2d");
+  var profileCv = document.getElementById("profile-cv");
+  var profileCtx = profileCv.getContext("2d");
+
+  var WORLD_MIN = -160, WORLD_MAX = 160;
+  var GRID_N = 65;          // 65x65 정점 (5.0m 간격)
+  var CELLS = GRID_N - 1;   // 64x64 셀
+  var STEP = 5.0;
+  var FIXED_VE = 1.85;      // 고정 입체 비례 ([수직 과장] UI 완전 제거)
+
+  // 본 발판 실축 좌표 (남서측 곶부리 암반 끝단)
+  var AX = -102.0, AZ = 22.0, AY = 2.1;
+
+  function bearDistToXZ(ox, oz, deg, dist) {
+    var rad = deg * Math.PI / 180;
+    return { x: ox + dist * Math.sin(rad), z: oz - dist * Math.cos(rad) };
+  }
+  function xzToBearDist(ox, oz, tx, tz) {
+    var dx = tx - ox, dz = tz - oz;
+    var dist = Math.sqrt(dx * dx + dz * dz);
+    var deg = (Math.atan2(dx, -dz) * 180 / Math.PI + 360) % 360;
+    return { deg: deg, dist: dist };
+  }
+
+  var P1 = { x: -52.0, z: 10.0 };                // ① 전면 4.3m 수중턱 (-4.3m·R)
+  var P2 = bearDistToXZ(AX, AZ, 80, 95);         // ② 80°·95m 핵심 수중물골 (-8.44, +5.50, -6.8m)
+  var P3 = { x: 28.0, z: 2.0 };                  // ③ 외해 3.9m 독립 수중여 (+28, +2)
+  var P4 = { x: -18.0, z: 52.0 };                // ④ 남동 4.6m 수중암반 능선 (-18, +52)
+
+  var W = 960, H = 600, dpr = 1, focal = 560;
+
+  /* =======================================================================
+     2. 전역 상태 객체 (모든 함수 호출 전 초기화)
+     ======================================================================= */
+  var state = {
+    mapMode: "sat",         // "sat" | "enc"
+    tideMode: "flood",      // "flood" (들물 000°, +0.4m) | "ebb" (날물 135°, -0.4m)
+    tideDir: 0,             // 진방위 0° (북류) 또는 135° (남동류)
+    baseKnots: 0.5,         // 사용자 지정 0.5kt
+    tideLevel: 0.4,         // m
+    waterOpacity: 65,       // 0 ~ 100 (%)
+
+    showGrid: true,
+    showContours: true,
+    showFlow: true,
+    showAim: true,
+    showAngler: true,
+    showBadges: true,
+    showFish: true,
+    showDronePath: true,
+    profileOpen: false,
+
+    targetBear: 80,
+    targetDist: 95,
+    camFollow: false,
+
+    simMode: "none",        // "none" | "drone" | "drift"
+    simTime: 0,
+    activePointId: "p2",
+    sonarPin: null,
+
+    // 마우스 휠 누름 자유 시뮬레이션 상태
+    wheelMode: "pan",       // "pan" | "orbit"
+    wheelHeld: false,
+    wheelAction: "pan",     // "pan" | "orbit" | "elev"
+    focalMoved: false,
+
+    // 6-DOF 동적 초점 카메라
+    camPreset: "iso",
+    camTx: -18,
+    camTy: -1.2,
+    camTz: 6,
+    camYaw: -0.68,
+    camPitch: 0.62,
+    baseDist: 282,
+    camZoom: 1.0,
+    camDist: 282,
+    velTx: 0, velTy: 0, velTz: 0,
+    velYaw: 0, velPitch: 0,
+    resetAnim: null
+  };
+
+  /* =======================================================================
+     3. 해안선 · 암갈색 수중여 마스크 · 65x65 수심 그리드 생성
+     ======================================================================= */
+  function coastEdgeX(z) {
+    var base = -114.0 + (z + 160.0) * 0.032;
+    var hNW = 14.0 * Math.exp(-Math.pow((z + 135) / 28, 2));
+    var bay1 = -11.0 * Math.exp(-Math.pow((z + 82) / 24, 2));
+    var hMid = 13.0 * Math.exp(-Math.pow((z + 40) / 18, 2));
+    var cove = -14.5 * Math.exp(-Math.pow((z + 10) / 15, 2));
+    var hMain = 23.0 * Math.exp(-Math.pow((z - 20) / 21, 2)); // 본 발판 곶부리 (X ~ -100)
+    var coveS = -10.5 * Math.exp(-Math.pow((z - 52) / 13, 2));
+    var hSouth = 16.5 * Math.exp(-Math.pow((z - 84) / 19, 2));
+    var bayS = -12.0 * Math.exp(-Math.pow((z - 128) / 25, 2));
+    var jag = Math.sin(z * 0.14) * 2.1 + Math.cos(z * 0.31) * 1.2;
+    return base + hNW + bay1 + hMid + cove + hMain + coveS + hSouth + bayS + jag;
+  }
+
+  // 암갈색 수중여 분포 마스크 (0.0 ~ 1.0)
+  function getReefMask(x, z) {
+    var m1 = gauss(x, z, P1.x, P1.z, 21.0, 27.0, 0.20) * 1.05;
+    var m1N = gauss(x, z, -36.0, -24.0, 15.0, 20.0, -0.25) * 0.88;
+    var m3 = gauss(x, z, P3.x, P3.z, 21.0, 15.5, 0.14) * 1.22;
+    var m3E = gauss(x, z, 43.0, 7.0, 11.5, 9.5, -0.20) * 0.85;
+    var m4 = gauss(x, z, P4.x, P4.z, 19.0, 24.0, 0.32) * 0.96;
+    // 80°·95m 핵심 수중물골 수로는 수중여 마스크에서 제외해 청록 물골 대비 극대화
+    var troughCut = gauss(x, z, P2.x, P2.z, 15.0, 38.0, 0.08);
+    var raw = Math.max(m1, m1N, m3, m3E, m4) * (1.0 - 0.80 * troughCut);
+    return clamp(raw, 0, 1);
+  }
+
+  var elevGrid = new Float32Array(GRID_N * GRID_N);
+  var reefGrid = new Float32Array(GRID_N * GRID_N);
+  var normX = new Float32Array(GRID_N * GRID_N);
+  var normY = new Float32Array(GRID_N * GRID_N);
+  var normZ = new Float32Array(GRID_N * GRID_N);
+
+  function computeRawElev(x, z) {
+    var cx = coastEdgeX(z);
+    var d = x - cx;
+    var elev;
+
+    if (d < 0) {
+      var inland = -d;
+      elev = 0.55 + Math.pow(inland, 0.82) * 0.42 + (fbm(x * 0.06, z * 0.06) - 0.5) * 2.2;
+      if (x < -118 && z < -102) elev = Math.max(elev, 4.6); // 북서측 방파제/금지구역 석축
+      return clamp(elev, 0.35, 19.0);
+    }
+
+    // 연안 ~ 외해 기본 해저 경사
+    if (d < 16) {
+      elev = 0.35 - (d / 16.0) * 2.75;
+    } else if (d < 68) {
+      elev = -2.4 - ((d - 16.0) / 52.0) * 3.1;
+    } else if (d < 158) {
+      elev = -5.5 - ((d - 68.0) / 90.0) * 4.2;
+    } else {
+      elev = -9.7 - ((d - 158.0) / 110.0) * 3.5;
+    }
+
+    // 남동·북동 외해 심해 (11.9m, 12.5m, 12.7m, 13m)
+    elev -= smoothstep(45, 145, x) * 1.55;
+    elev -= smoothstep(55, 150, z) * smoothstep(-30, 90, x) * 1.25;
+    elev -= gauss(x, z, 118, -118, 55, 48, 0) * 1.1;
+
+    // 발판 남동측 0₅ (-0.5m) 간출 암반턱
+    elev += gauss(x, z, -94.0, 30.0, 10.5, 11.5, 0.2) * 1.95;
+
+    // ① 전면 4.3m 수중턱 (-52, +10)
+    elev += gauss(x, z, P1.x, P1.z, 19.0, 25.0, 0.20) * 1.35;
+    elev += gauss(x, z, -36.0, -24.0, 14.0, 18.0, -0.25) * 1.15;
+
+    // ② 80°·95m 핵심 수중물골 (-8.44, +5.50 -> 목표 기준수심 -6.8m)
+    elev -= gauss(x, z, P2.x, P2.z, 16.5, 36.0, 0.08) * 1.25;
+    elev -= gauss(x, z, -6.0, -32.0, 18.0, 28.0, -0.15) * 0.95;
+
+    // ③ 외해 3.9m 독립 수중여 (+28, +2 -> 닫힌 -5m 등심선 봉우리)
+    elev += gauss(x, z, P3.x, P3.z, 19.5, 14.0, 0.14) * 4.45;
+    elev += gauss(x, z, 43.0, 7.0, 10.5, 8.5, -0.20) * 2.15;
+
+    // ④ 남동 4.6m 수중암반 능선 (-18, +52)
+    elev += gauss(x, z, P4.x, P4.z, 18.0, 22.0, 0.32) * 2.35;
+
+    // 암갈색 수중여 다면체 각진 바위 패싯 입체 조각
+    var rm = getReefMask(x, z);
+    if (rm > 0.06) {
+      var fac = rockFacet(x, z, 0.14);
+      elev += rm * ((fac - 0.36) * 1.65);
+    }
+    elev += (fbm(x * 0.07, z * 0.07) - 0.5) * 0.36;
+
+    // -10m 보라색 강조 등심선 내부 위상 무결성 보장
+    var b10 = 62.0 - 26.0 * Math.exp(-Math.pow((z + 32) / 56, 2)) - Math.max(0, z - 52) * 0.52;
+    if (x < b10 - 6.0 && elev < -9.55) {
+      elev = -9.55 + (elev + 9.55) * 0.12;
+    }
+
+    return clamp(elev, -13.6, 18.5);
+  }
+
+  function buildTerrain() {
+    var i, j, idx, x, z;
+    for (j = 0; j < GRID_N; j++) {
+      z = WORLD_MIN + j * STEP;
+      for (i = 0; i < GRID_N; i++) {
+        x = WORLD_MIN + i * STEP;
+        idx = j * GRID_N + i;
+        elevGrid[idx] = computeRawElev(x, z);
+        reefGrid[idx] = getReefMask(x, z);
+      }
+    }
+
+    // lockAnglerLedge: 본 발판 (-102, +22) 반경 5.5m 안전 평탄 테라스 (+2.1m) 고정
+    for (j = 0; j < GRID_N; j++) {
+      z = WORLD_MIN + j * STEP;
+      for (i = 0; i < GRID_N; i++) {
+        x = WORLD_MIN + i * STEP;
+        var dA = Math.sqrt((x - AX) * (x - AX) + (z - AZ) * (z - AZ));
+        if (dA <= 5.6) {
+          elevGrid[j * GRID_N + i] = AY;
+        } else if (dA < 10.5) {
+          var t = (dA - 5.6) / 4.9;
+          elevGrid[j * GRID_N + i] = lerp(AY, elevGrid[j * GRID_N + i], t * t);
+        }
+      }
+    }
+
+    // 핵심 포인트 수심 정밀 보정 (① -4.3m, ② -6.8m, ③ -3.9m, ④ -4.6m)
+    pinDepthAt(P1.x, P1.z, -4.3, 8.0);
+    pinDepthAt(P2.x, P2.z, -6.8, 9.5);
+    pinDepthAt(P3.x, P3.z, -3.9, 8.0);
+    pinDepthAt(P4.x, P4.z, -4.6, 8.0);
+
+    // 법선 벡터 계산
+    for (j = 0; j < GRID_N; j++) {
+      for (i = 0; i < GRID_N; i++) {
+        var iL = Math.max(0, i - 1), iR = Math.min(GRID_N - 1, i + 1);
+        var jU = Math.max(0, j - 1), jD = Math.min(GRID_N - 1, j + 1);
+        var dhdx = (elevGrid[j * GRID_N + iR] - elevGrid[j * GRID_N + iL]) / ((iR - iL) * STEP);
+        var dhdz = (elevGrid[jD * GRID_N + i] - elevGrid[jU * GRID_N + i]) / ((jD - jU) * STEP);
+        var nx = -dhdx * 1.45, ny = 1.0, nz = -dhdz * 1.45;
+        var nl = Math.sqrt(nx * nx + ny * ny + nz * nz) || 1;
+        idx = j * GRID_N + i;
+        normX[idx] = nx / nl; normY[idx] = ny / nl; normZ[idx] = nz / nl;
+      }
+    }
+  }
+
+  function pinDepthAt(px, pz, targetElev, radius) {
+    var cur = sampleElev(px, pz);
+    var diff = targetElev - cur;
+    for (var j = 0; j < GRID_N; j++) {
+      var z = WORLD_MIN + j * STEP;
+      for (var i = 0; i < GRID_N; i++) {
+        var x = WORLD_MIN + i * STEP;
+        var d2 = (x - px) * (x - px) + (z - pz) * (z - pz);
+        if (d2 < radius * radius * 2.6) {
+          var w = Math.exp(-d2 / (radius * radius));
+          elevGrid[j * GRID_N + i] += diff * w;
+        }
+      }
+    }
+  }
+
+  // 고정 삼각형 분할(T1/T2) 무게중심 보간 — 3D 메쉬·등심선·단면도·HUD 0.00m 오차 공유
+  function sampleElev(x, z) {
+    var gx = clamp((x - WORLD_MIN) / STEP, 0, CELLS - 1e-5);
+    var gz = clamp((z - WORLD_MIN) / STEP, 0, CELLS - 1e-5);
+    var i = Math.floor(gx), j = Math.floor(gz);
+    var u = gx - i, v = gz - j;
+    var y00 = elevGrid[j * GRID_N + i];
+    var y10 = elevGrid[j * GRID_N + i + 1];
+    var y01 = elevGrid[(j + 1) * GRID_N + i];
+    var y11 = elevGrid[(j + 1) * GRID_N + i + 1];
+    if (u + v <= 1.0) {
+      return y00 + u * (y10 - y00) + v * (y01 - y00);
+    }
+    return y11 + (1.0 - u) * (y01 - y11) + (1.0 - v) * (y10 - y11);
+  }
+
+  buildTerrain();
+
+  /* =======================================================================
+     4. 마칭 트라이앵글 등심선 추출 & 포인트/측심 데이터
+     ======================================================================= */
+  var contourLevels = [
+    { level: -2.0, color: "rgba(125, 211, 252, 0.46)", lw: 1.0, major: false, segs: [] },
+    { level: -5.0, color: "rgba(56, 189, 248, 0.68)", lw: 1.3, major: false, segs: [] },
+    { level: -10.0, color: "#b84dff", lw: 2.4, major: true, segs: [] },
+    { level: -12.0, color: "rgba(148, 163, 184, 0.45)", lw: 1.0, major: false, segs: [] }
+  ];
+  var tags10m = [];
+
+  function extractContours() {
+    for (var c = 0; c < contourLevels.length; c++) {
+      var cl = contourLevels[c];
+      var L = cl.level;
+      cl.segs = [];
+      for (var j = 0; j < CELLS; j++) {
+        var z0 = WORLD_MIN + j * STEP, z1 = z0 + STEP;
+        for (var i = 0; i < CELLS; i++) {
+          var x0 = WORLD_MIN + i * STEP, x1 = x0 + STEP;
+          var y00 = elevGrid[j * GRID_N + i];
+          var y10 = elevGrid[j * GRID_N + i + 1];
+          var y01 = elevGrid[(j + 1) * GRID_N + i];
+          var y11 = elevGrid[(j + 1) * GRID_N + i + 1];
+          triContour(x0, z0, y00, x1, z0, y10, x0, z1, y01, L, cl.segs);
+          triContour(x1, z0, y10, x1, z1, y11, x0, z1, y01, L, cl.segs);
+        }
+      }
+      if (cl.major) {
+        tags10m = [];
+        var stepTag = Math.max(1, Math.floor(cl.segs.length / 4));
+        for (var k = Math.floor(stepTag * 0.5); k < cl.segs.length && tags10m.length < 4; k += stepTag) {
+          var sg = cl.segs[k];
+          tags10m.push({ x: (sg.x1 + sg.x2) * 0.5, z: (sg.z1 + sg.z2) * 0.5, y: L });
+        }
+      }
+    }
+  }
+
+  function triContour(ax, az, ay, bx, bz, by, cx, cz, cy, L, out) {
+    var pts = [];
+    edgeHit(ax, az, ay, bx, bz, by, L, pts);
+    edgeHit(bx, bz, by, cx, cz, cy, L, pts);
+    edgeHit(cx, cz, cy, ax, az, ay, L, pts);
+    if (pts.length >= 2) {
+      out.push({ x1: pts[0].x, z1: pts[0].z, x2: pts[1].x, z2: pts[1].z });
+    }
+  }
+  function edgeHit(x1, z1, y1, x2, z2, y2, L, pts) {
+    if ((y1 < L && y2 >= L) || (y2 < L && y1 >= L)) {
+      var t = (L - y1) / ((y2 - y1) || 1e-6);
+      pts.push({ x: x1 + (x2 - x1) * t, z: z1 + (z2 - z1) * t });
+    }
+  }
+  extractContours();
+
+  // 해도 측심 숫자 및 저질 기호 (R, M, S)
+  var chartSoundings = [
+    { x: -94, z: 31, m: "0", s: "5" },
+    { x: -102, z: -86, m: "3", s: "2" },
+    { x: -25, z: -112, m: "7", s: "4" },
+    { x: 32, z: 74, m: "11", s: "9" },
+    { x: 96, z: 38, m: "12", s: "5" },
+    { x: 84, z: 118, m: "12", s: "7" },
+    { x: 132, z: -132, m: "13", s: "" },
+    { x: -46, z: -38, m: "R", s: "", sym: true },
+    { x: -53, z: -12, m: "R", s: "", sym: true },
+    { x: 34, z: 10, m: "R", s: "", sym: true },
+    { x: 46, z: 4, m: "R", s: "", sym: true },
+    { x: -24, z: 55, m: "R", s: "", sym: true },
+    { x: -26, z: 136, m: "M", s: "", sym: true },
+    { x: 54, z: 144, m: "S", s: "", sym: true }
+  ];
+
+  // 흰색 캡슐형 ①~④ 전술 포인트 배지
+  var tacticalPoints = [
+    {
+      id: "p1", num: "1", color: "#0ea5e9",
+      label: "전면 4.3m 수중턱 (-4.3m·R)",
+      fullTitle: "① 전면 4.3m 수중턱 (-4.3m·R)",
+      x: P1.x, z: P1.z, sub: "수중여 암반 (R)",
+      note: "암갈색 수중턱 브레이크라인 · 찌흘림 입질 구간"
+    },
+    {
+      id: "p2", num: "2", color: "#14b8a6",
+      label: "80°·95m 핵심 수중물골 (-6.8m·R/S)",
+      fullTitle: "② 80°·95m 핵심 수중물골 (-6.8m·R/S)",
+      x: P2.x, z: P2.z, sub: "암반·사니질 (R/S)",
+      note: "드론 미끼 직공 타겟 · 양측 수중여 사이 벤투리 가속"
+    },
+    {
+      id: "p3", num: "3", color: "#9333ea",
+      label: "외해 3.9m 독립 수중여 (-3.9m·R)",
+      fullTitle: "③ 외해 3.9m 독립 수중여 (-3.9m·R)",
+      x: P3.x, z: P3.z, sub: "독립 수중여 (R)",
+      note: "닫힌 -5m 등심선 암갈색 독립 암초 · 후류 와류대"
+    },
+    {
+      id: "p4", num: "4", color: "#2563eb",
+      label: "남동 4.6m 수중암반 능선 (-4.6m·R)",
+      fullTitle: "④ 남동 4.6m 수중암반 능선 (-4.6m·R)",
+      x: P4.x, z: P4.z, sub: "수중여 암반 (R)",
+      note: "날물(135°) 본류가 직접 부딪히는 남동 암갈색 여밭"
+    }
+  ];
+  var badgeBoxes = [];
+
+  /* =======================================================================
+     5. 유체역학 조류 벡터장 (들물 000° / 날물 135°, 0.5kt) & 셰브론 유선 파티클
+     ======================================================================= */
+  var reefObs = [
+    { x: P1.x, z: P1.z, r: 19.0, s: 0.72 },
+    { x: P3.x, z: P3.z, r: 20.0, s: 0.92 },
+    { x: P4.x, z: P4.z, r: 18.0, s: 0.70 }
+  ];
+
+  function getFlow(x, z) {
+    var rad = state.tideDir * Math.PI / 180;
+    var bx = Math.sin(rad), bz = -Math.cos(rad);
+    var vx = bx * state.baseKnots;
+    var vz = bz * state.baseKnots;
+
+    // 80°·95m 수중물골 벤투리 유속 가속 (~1.24배 -> ~0.62kt)
+    var gTrough = gauss(x, z, P2.x, P2.z, 17.5, 42.0, 0.08);
+    vx *= (1.0 + 0.25 * gTrough);
+    vz *= (1.0 + 0.25 * gTrough);
+
+    // 암갈색 수중여 포텐셜 우회 편향 + 독립 수중여(③) 하류 후류 와류 포켓
+    for (var k = 0; k < reefObs.length; k++) {
+      var ob = reefObs[k];
+      var dx = x - ob.x, dz = z - ob.z;
+      var r2 = dx * dx + dz * dz;
+      var R2 = ob.r * ob.r;
+      if (r2 > 4.0 && r2 < R2 * 4.5) {
+        var inv = (R2 / r2) * ob.s * 0.46;
+        var dot = (dx * bx + dz * bz) / r2;
+        vx += state.baseKnots * inv * (bx - 2.0 * dot * dx);
+        vz += state.baseKnots * inv * (bz - 2.0 * dot * dz);
+      }
+      if (k === 1) {
+        var lx = ob.x + bx * (ob.r * 1.15);
+        var lz = ob.z + bz * (ob.r * 1.15);
+        var w = Math.exp(-((x - lx) * (x - lx) + (z - lz) * (z - lz)) / 210.0);
+        if (w > 0.02) {
+          vx -= bx * state.baseKnots * 0.72 * w - (z - lz) * 0.014 * w;
+          vz -= bz * state.baseKnots * 0.72 * w + (x - lx) * 0.014 * w;
+        }
+      }
+    }
+
+    // 서측 해안선 접선 유도 (육지 침범 차단)
+    var cDist = x - coastEdgeX(z);
+    if (cDist < 22.0) {
+      var wf = clamp((22.0 - cDist) / 22.0, 0, 1);
+      var sl = (coastEdgeX(z + 4.0) - coastEdgeX(z - 4.0)) / 8.0;
+      var tx = sl, tz = 1.0;
+      var tl = Math.sqrt(tx * tx + tz * tz) || 1;
+      tx /= tl; tz /= tl;
+      var pr = vx * tx + vz * tz;
+      if (Math.abs(pr) < 0.14) pr = (pr >= 0 ? 0.14 : -0.14);
+      vx = lerp(vx, tx * pr, wf * 0.92);
+      vz = lerp(vz, tz * pr, wf * 0.92);
+      if (cDist < 6.0) vx += (6.0 - cDist) * 0.04;
+    }
+
+    var kt = Math.sqrt(vx * vx + vz * vz);
+    return { vx: vx, vz: vz, knots: kt };
+  }
+
+  // 레퍼런스 맵(캡처_2.JPG)과 동일한 엇갈림 조류 화살표 시드 생성
+  var flowSeeds = [];
+  (function initFlowSeeds() {
+    var row = 0;
+    for (var gz = -142; gz <= 142; gz += 26) {
+      var off = (row % 2) * 13;
+      row++;
+      for (var gx = -94 + off; gx <= 146; gx += 26) {
+        if (sampleElev(gx, gz) < -0.4) {
+          flowSeeds.push({
+            ox: gx + (hash2(gx, gz) - 0.5) * 7.0,
+            oz: gz + (hash2(gz, gx) - 0.5) * 7.0,
+            phase: hash2(gx * 1.7, gz * 2.3)
+          });
+        }
+      }
+    }
+  })();
+
+  // coral-orange 물고기 떼
+  var fishSchools = [
+    { cx: P2.x - 2, cz: P2.z - 6, y: -5.4, rx: 8.5, rz: 12.0, sp: 0.45, n: 5, ph: 0.2 },
+    { cx: P3.x - 15, cz: P3.z + 10, y: -4.6, rx: 9.0, rz: 8.0, sp: 0.52, n: 4, ph: 1.9 },
+    { cx: P1.x + 12, cz: P1.z + 4, y: -3.7, rx: 7.5, rz: 9.5, sp: 0.48, n: 4, ph: 3.5 },
+    { cx: P4.x + 11, cz: P4.z - 8, y: -4.2, rx: 8.0, rz: 9.0, sp: 0.44, n: 4, ph: 5.0 }
+  ];
+
+  // 해안 소나무 수관 캐노피
+  var pineTrees = [];
+  (function initPines() {
+    for (var z = -148; z <= 148; z += 11) {
+      var cx = coastEdgeX(z);
+      for (var x = -154; x < cx - 8; x += 11) {
+        if (x < -118 && z < -96) continue;
+        var jx = x + (hash2(x, z) - 0.5) * 5.0;
+        var jz = z + (hash2(z, x) - 0.5) * 5.0;
+        var el = sampleElev(jx, jz);
+        if (el > 3.6) {
+          pineTrees.push({ x: jx, z: jz, y: el, r: 3.1 + hash2(jx * 2, jz * 2) * 2.1, sh: hash2(jx, jz) });
+        }
+      }
+    }
+  })();
+
+  /* =======================================================================
+     6. 커스텀 3D 투영 · 역투영 · Sutherland-Hodgman 수면 클리핑 엔진
+     ======================================================================= */
+  var camPos = { x: 0, y: 120, z: 200 };
+  var camFwd = { x: 0, y: 0, z: -1 };
+  var camRight = { x: 1, y: 0, z: 0 };
+  var camUp = { x: 0, y: 1, z: 0 };
+
+  function updateCamera() {
+    state.camZoom = clamp(state.camZoom, 0.48, 3.20);
+    state.camDist = state.baseDist / state.camZoom;
+    state.camTx = clamp(state.camTx, -162, 162);
+    state.camTz = clamp(state.camTz, -162, 162);
+    state.camTy = clamp(state.camTy, -14, 14);
+    state.camPitch = clamp(state.camPitch, 0.14, 1.48);
+
+    var cp = Math.cos(state.camPitch), sp = Math.sin(state.camPitch);
+    var cy = Math.cos(state.camYaw), sy = Math.sin(state.camYaw);
+    var tx = state.camTx, ty = state.camTy * FIXED_VE, tz = state.camTz;
+
+    camPos.x = tx + state.camDist * cp * sy;
+    camPos.y = ty + state.camDist * sp;
+    camPos.z = tz + state.camDist * cp * cy;
+
+    var fx = tx - camPos.x, fy = ty - camPos.y, fz = tz - camPos.z;
+    var fl = Math.sqrt(fx * fx + fy * fy + fz * fz) || 1;
+    camFwd.x = fx / fl; camFwd.y = fy / fl; camFwd.z = fz / fl;
+
+    var rx = -camFwd.z, rz = camFwd.x;
+    var rl = Math.sqrt(rx * rx + rz * rz) || 1;
+    camRight.x = rx / rl; camRight.y = 0; camRight.z = rz / rl;
+
+    camUp.x = camRight.y * camFwd.z - camRight.z * camFwd.y;
+    camUp.y = camRight.z * camFwd.x - camRight.x * camFwd.z;
+    camUp.z = camRight.x * camFwd.y - camRight.y * camFwd.x;
+
+    focal = Math.max(240, Math.min(W, H) * 0.94);
+  }
+
+  function project(wx, wyMeters, wz) {
+    var wy = wyMeters * FIXED_VE;
+    var dx = wx - camPos.x, dy = wy - camPos.y, dz = wz - camPos.z;
+    var zc = dx * camFwd.x + dy * camFwd.y + dz * camFwd.z;
+    if (zc < 6.0) return null;
+    var zSafe = Math.max(10.0, zc);
+    var xc = dx * camRight.x + dy * camRight.y + dz * camRight.z;
+    var yc = dx * camUp.x + dy * camUp.y + dz * camUp.z;
+    var sc = focal / zSafe;
+    return {
+      sx: W * 0.5 + xc * sc,
+      sy: H * 0.5 - yc * sc,
+      zc: zSafe,
+      scale: sc
+    };
+  }
+
+  function screenToPlaneXZ(sx, sy, planeYMeters) {
+    updateCamera();
+    var nx = (sx - W * 0.5) / focal;
+    var ny = (H * 0.5 - sy) / focal;
+    var dx = camFwd.x + camRight.x * nx + camUp.x * ny;
+    var dy = camFwd.y + camRight.y * nx + camUp.y * ny;
+    var dz = camFwd.z + camRight.z * nx + camUp.z * ny;
+    if (Math.abs(dy) < 1e-4) return null;
+    var t = (planeYMeters * FIXED_VE - camPos.y) / dy;
+    if (t <= 1.0 || t > 2600) return null;
+    return { x: camPos.x + dx * t, z: camPos.z + dz * t };
+  }
+
+  function raycastTerrain(sx, sy) {
+    updateCamera();
+    var nx = (sx - W * 0.5) / focal;
+    var ny = (H * 0.5 - sy) / focal;
+    var dx = camFwd.x + camRight.x * nx + camUp.x * ny;
+    var dy = camFwd.y + camRight.y * nx + camUp.y * ny;
+    var dz = camFwd.z + camRight.z * nx + camUp.z * ny;
+    var dl = Math.sqrt(dx * dx + dy * dy + dz * dz) || 1;
+    dx /= dl; dy /= dl; dz /= dl;
+
+    for (var t = 18; t < 680; t += 2.5) {
+      var rx = camPos.x + dx * t;
+      var ryM = (camPos.y + dy * t) / FIXED_VE;
+      var rz = camPos.z + dz * t;
+      if (rx >= WORLD_MIN && rx <= WORLD_MAX && rz >= WORLD_MIN && rz <= WORLD_MAX) {
+        var h = sampleElev(rx, rz);
+        if (ryM <= h) return { x: rx, z: rz, elev: h };
+      }
+    }
+    return null;
+  }
+
+  // Sutherland-Hodgman 3D 수평면 클리핑 (수면 100% 불투명 시 육지 노출 정밀 보장)
+  function clipPolyPlane(poly, planeY, keepAbove) {
+    var out = [];
+    var n = poly.length;
+    if (!n) return out;
+    for (var i = 0; i < n; i++) {
+      var a = poly[i], b = poly[(i + 1) % n];
+      var inA = keepAbove ? (a.y >= planeY - 1e-4) : (a.y <= planeY + 1e-4);
+      var inB = keepAbove ? (b.y >= planeY - 1e-4) : (b.y <= planeY + 1e-4);
+      if (inA && inB) {
+        out.push(b);
+      } else if (inA && !inB) {
+        var t1 = (planeY - a.y) / ((b.y - a.y) || 1e-6);
+        out.push({ x: a.x + (b.x - a.x) * t1, y: planeY, z: a.z + (b.z - a.z) * t1 });
+      } else if (!inA && inB) {
+        var t2 = (planeY - a.y) / ((b.y - a.y) || 1e-6);
+        out.push({ x: a.x + (b.x - a.x) * t2, y: planeY, z: a.z + (b.z - a.z) * t2 });
+        out.push(b);
+      }
+    }
+    return out;
+  }
+
+  function fillPoly3D(verts, fillCol, strokeCol, lw) {
+    if (verts.length < 3) return;
+    ctx.beginPath();
+    var ok = 0;
+    for (var i = 0; i < verts.length; i++) {
+      var p = project(verts[i].x, verts[i].y, verts[i].z);
+      if (!p) return;
+      if (ok === 0) ctx.moveTo(p.sx, p.sy);
+      else ctx.lineTo(p.sx, p.sy);
+      ok++;
+    }
+    ctx.closePath();
+    ctx.fillStyle = fillCol;
+    ctx.fill();
+    if (strokeCol) {
+      ctx.strokeStyle = strokeCol;
+      ctx.lineWidth = lw || 0.7;
+      ctx.stroke();
+    }
+  }
+
+  function line3D(x1, y1, z1, x2, y2, z2, col, lw, dash) {
+    var p1 = project(x1, y1, z1), p2 = project(x2, y2, z2);
+    if (!p1 || !p2) return;
+    ctx.save();
+    if (dash) ctx.setLineDash(dash);
+    ctx.strokeStyle = col;
+    ctx.lineWidth = lw || 1.2;
+    ctx.beginPath();
+    ctx.moveTo(p1.sx, p1.sy);
+    ctx.lineTo(p2.sx, p2.sy);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  function ring3D(cx, cy, cz, radius, col, lw) {
+    if (radius <= 0.05) return;
+    var segs = 24;
+    ctx.save();
+    ctx.strokeStyle = col;
+    ctx.lineWidth = lw || 1.5;
+    ctx.beginPath();
+    var started = false;
+    for (var i = 0; i <= segs; i++) {
+      var a = (i / segs) * Math.PI * 2;
+      var p = project(cx + Math.cos(a) * radius, cy, cz + Math.sin(a) * radius);
+      if (!p) continue;
+      if (!started) { ctx.moveTo(p.sx, p.sy); started = true; }
+      else ctx.lineTo(p.sx, p.sy);
+    }
+    if (started) ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawPillTag(sx, sy, txt, bg, border, fg) {
+    ctx.save();
+    ctx.font = "800 11px -apple-system, BlinkMacSystemFont, 'Malgun Gothic', sans-serif";
+    var tw = ctx.measureText(txt).width;
+    var pw = tw + 16, ph = 22;
+    drawRoundRect(ctx, sx - pw * 0.5, sy - ph, pw, ph, 11);
+    ctx.fillStyle = bg;
+    ctx.fill();
+    ctx.strokeStyle = border;
+    ctx.lineWidth = 1.3;
+    ctx.stroke();
+    ctx.fillStyle = fg;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(txt, sx, sy - ph * 0.5);
+    ctx.restore();
+  }
+
+  /* =======================================================================
+     7. 해저·암갈색 수중여·육상 지형 셰이딩 (암갈색 입체감 극대화)
+     ======================================================================= */
+  var cellOrder = new Int32Array(CELLS * CELLS);
+  var cellDepth = new Float32Array(CELLS * CELLS);
+  for (var ci = 0; ci < CELLS * CELLS; ci++) cellOrder[ci] = ci;
+
+  function sortCellsBackToFront() {
+    var idx = 0;
+    for (var j = 0; j < CELLS; j++) {
+      var cz = WORLD_MIN + (j + 0.5) * STEP;
+      for (var i = 0; i < CELLS; i++) {
+        var cx = WORLD_MIN + (i + 0.5) * STEP;
+        var dx = cx - camPos.x, dz = cz - camPos.z;
+        cellDepth[idx] = dx * dx + dz * dz;
+        cellOrder[idx] = idx;
+        idx++;
+      }
+    }
+    Array.prototype.sort.call(cellOrder, function(a, b) {
+      return cellDepth[b] - cellDepth[a];
+    });
+  }
+
+  function shadeTriangle(yAvg, rmAvg, nrmX, nrmY, nrmZ, cx, cz, aboveWater) {
+    var lit = clamp(nrmX * (-0.52) + nrmY * 0.72 + nrmZ * (-0.46), 0.16, 1.0);
+    var tide = state.tideLevel;
+    var isEnc = state.mapMode === "enc";
+    var r, g, b;
+
+    if (aboveWater) {
+      if (isEnc) {
+        if (yAvg < tide + 1.05) {
+          r = 152; g = 202; b = 134; // 일반지도 간출 녹색 (#98ca86)
+        } else {
+          r = 228; g = 200; b = 116; // 일반지도 육상 황토 (#e4c874)
+        }
+        var elgt = 0.78 + lit * 0.28;
+        return "rgb(" + (r * elgt | 0) + "," + (g * elgt | 0) + "," + (b * elgt | 0) + ")";
+      }
+      // 위성지도 해안 암반 / 방파제 / 숲
+      if (cx < -118 && cz < -102 && yAvg > 3.6) {
+        r = 128; g = 136; b = 144;
+      } else if (yAvg < tide + 1.4) {
+        r = 62; g = 58; b = 54;
+      } else if (yAvg < 4.2) {
+        r = 96; g = 90; b = 82;
+      } else {
+        var ft = smoothstep(4.2, 8.2, yAvg);
+        r = lerp(88, 34, ft); g = lerp(86, 70, ft); b = lerp(74, 40, ft);
+      }
+      var slgt = 0.60 + lit * 0.56;
+      return "rgb(" + clamp(r * slgt | 0, 0, 255) + "," + clamp(g * slgt | 0, 0, 255) + "," + clamp(b * slgt | 0, 0, 255) + ")";
+    }
+
+    // 수중 해저 지형 (청록 물골 vs 고시인성 암갈색 입체 수중여)
+    if (isEnc) {
+      var dtE = clamp((-yAvg) / 13.0, 0, 1);
+      r = lerp(176, 120, dtE); g = lerp(218, 174, dtE); b = lerp(244, 218, dtE);
+    } else {
+      var dtS = clamp((-yAvg) / 13.0, 0, 1);
+      if (dtS < 0.48) {
+        var u1 = dtS / 0.48;
+        r = lerp(24, 15, u1); g = lerp(104, 72, u1); b = lerp(128, 104, u1);
+      } else {
+        var u2 = (dtS - 0.48) / 0.52;
+        r = lerp(15, 8, u2); g = lerp(72, 36, u2); b = lerp(104, 64, u2);
+      }
+    }
+
+    // ★ 암갈색(Dark-Brown) 수중여 고시인성 컬러링 & 양방향 패싯 입체 음영
+    if (rmAvg > 0.12) {
+      var rw = smoothstep(0.12, 0.48, rmAvg);
+      // 기저부 AO(Ambient Occlusion) 어두운 골짜기 + 정상부 북서광 하이라이트
+      var crest = smoothstep(-6.2, -3.8, yAvg);
+      var facetRim = clamp((-nrmX * 0.6 + nrmY * 0.5 - nrmZ * 0.5), 0, 1);
+      var brR = lerp(52, 158, clamp(lit * 0.72 + crest * 0.22 + facetRim * 0.16, 0, 1));
+      var brG = lerp(30, 98,  clamp(lit * 0.70 + crest * 0.20 + facetRim * 0.14, 0, 1));
+      var brB = lerp(15, 52,  clamp(lit * 0.65 + crest * 0.16, 0, 1));
+      // 크레비스(바위 기저부) 깊은 암갈색 그림자 강화
+      var ao = lerp(0.72, 1.08, crest);
+      brR *= ao; brG *= ao; brB *= ao;
+
+      var blend = isEnc ? rw * 0.80 : rw * 0.95;
+      r = lerp(r, brR, blend);
+      g = lerp(g, brG, blend);
+      b = lerp(b, brB, blend);
+    } else {
+      var blgt = 0.66 + lit * 0.46;
+      r *= blgt; g *= blgt; b *= blgt;
+    }
+
+    return "rgb(" + clamp(r | 0, 0, 255) + "," + clamp(g | 0, 0, 255) + "," + clamp(b | 0, 0, 255) + ")";
+  }
+
+  /* =======================================================================
+     8. 드론 물골 투하 (80°·95m, 5단계) & 3단계 찌 흘림 시뮬레이션
+     ======================================================================= */
+  var DRONE_LOOP = 14.4;
+  var DRIFT_LOOP = 10.8;
+
+  function evalDrone(tRaw) {
+    var t = tRaw % DRONE_LOOP;
+    var tgt = bearDistToXZ(AX, AZ, state.targetBear, state.targetDist);
+    var bedTgt = sampleElev(tgt.x, tgt.z);
+    var cruiseY = 16.0;
+    var padX = AX + 1.8, padZ = AZ - 1.4, padY = AY + 0.35;
+
+    var f = {
+      t: t, stage: 1, title: "",
+      dx: padX, dy: padY, dz: padZ,
+      droneVis: true, payloadHeld: true,
+      laserOn: false, splash: 0,
+      inWater: false,
+      rx: tgt.x, ry: cruiseY - 0.6, rz: tgt.z,
+      chum: 0, strike: false, rodBend: 0.08,
+      tx: tgt.x, tz: tgt.z, bedTgt: bedTgt
+    };
+
+    if (t < 2.0) {
+      var k1 = smoothstep(0, 2.0, t);
+      f.stage = 1;
+      f.title = "1/5 드론 이륙 · 고도 상승 (" + (padY + (cruiseY - padY) * k1).toFixed(1) + "m)";
+      f.dy = lerp(padY, cruiseY, k1);
+      f.rx = f.dx; f.ry = f.dy - 0.55; f.rz = f.dz;
+    } else if (t < 6.2) {
+      var k2 = smoothstep(2.0, 6.2, t);
+      f.stage = 2;
+      f.dx = lerp(padX, tgt.x, k2);
+      f.dz = lerp(padZ, tgt.z, k2);
+      f.dy = cruiseY + Math.sin(k2 * Math.PI) * 1.2;
+      f.rx = f.dx; f.ry = f.dy - 0.55; f.rz = f.dz;
+      f.laserOn = true;
+      var curD = xzToBearDist(AX, AZ, f.dx, f.dz).dist;
+      f.title = "2/5 " + pad3(state.targetBear) + "° 물골 비행 (" + curD.toFixed(0) + "m / " + state.targetDist + "m)";
+    } else if (t < 8.0) {
+      f.stage = 3;
+      f.dx = tgt.x; f.dz = tgt.z;
+      f.dy = cruiseY + Math.sin((t - 6.2) * 5.0) * 0.14;
+      f.laserOn = true;
+      if (t < 6.9) {
+        f.payloadHeld = true;
+        f.rx = tgt.x; f.ry = f.dy - 0.55; f.rz = tgt.z;
+        f.title = "3/5 물골 상공 호버링 락온 (수심 " + bedTgt.toFixed(1) + "m)";
+      } else {
+        f.payloadHeld = false;
+        var kd = clamp((t - 6.9) / 1.1, 0, 1);
+        f.rx = tgt.x; f.rz = tgt.z;
+        f.ry = lerp(f.dy - 0.55, state.tideLevel, kd * kd);
+        if (kd > 0.86) f.splash = (kd - 0.86) / 0.14;
+        f.title = "3/5 물골 직하 미끼 투하 · 수면 입수!";
+      }
+    } else if (t < 11.5) {
+      var k4 = (t - 8.0) / 3.5;
+      f.stage = 4;
+      f.payloadHeld = false;
+      f.inWater = true;
+      var rth = smoothstep(0.05, 0.92, k4);
+      f.dx = lerp(tgt.x, padX, rth);
+      f.dz = lerp(tgt.z, padZ, rth);
+      f.dy = lerp(cruiseY, padY + 1.0, smoothstep(0.72, 1.0, k4));
+
+      var fl = getFlow(tgt.x, tgt.z);
+      var driftSec = t - 8.0;
+      // 1kt ≈ 0.514m/s, 시각적 인지성을 위해 실축 유동 반영
+      f.rx = tgt.x + fl.vx * driftSec * 2.1;
+      f.rz = tgt.z + fl.vz * driftSec * 2.1;
+      var lb = sampleElev(f.rx, f.rz);
+      var sinkK = smoothstep(0, 1.7, driftSec);
+      f.ry = lerp(state.tideLevel - 0.25, lb + 0.45, sinkK);
+      f.chum = clamp(driftSec / 2.6, 0.15, 1.0);
+      if (driftSec < 0.9) f.splash = 1.0 - driftSec / 0.9;
+      f.rodBend = 0.15;
+      f.title = "4/5 물골 바닥층 안착 · " + state.baseKnots.toFixed(1) + "kt 조류 동조 & 드론 RTH";
+    } else {
+      var k5 = (t - 11.5) / (DRONE_LOOP - 11.5);
+      f.stage = 5;
+      f.droneVis = false;
+      f.payloadHeld = false;
+      f.inWater = true;
+      f.strike = true;
+      var fl2 = getFlow(tgt.x, tgt.z);
+      var baseRx = tgt.x + fl2.vx * 3.5 * 2.1;
+      var baseRz = tgt.z + fl2.vz * 3.5 * 2.1;
+      f.rx = baseRx + Math.sin(k5 * 22.0) * 0.65;
+      f.rz = baseRz + Math.cos(k5 * 19.0) * 0.65;
+      f.ry = sampleElev(f.rx, f.rz) + 0.65;
+      f.chum = 1.0;
+      f.rodBend = 0.85 + Math.sin(k5 * 25.0) * 0.14;
+      f.title = "5/5 ⚡ " + pad3(state.targetBear) + "°·" + state.targetDist + "m 수중물골 대물 입질! 파이팅!";
+    }
+    return f;
+  }
+
+  // 전자해도 주황색 화살표 경로 3단계 찌 흘림 공략
+  var driftWaypoints = [
+    { x: -78, z: 18 },
+    { x: -62, z: 14 },
+    { x: -42, z: 7 },
+    { x: -21, z: -2 },
+    { x: -9,  z: -7 }
+  ];
+  function sampleDriftCurve(u) {
+    var s = clamp(u, 0, 1) * (driftWaypoints.length - 1);
+    var i = Math.min(driftWaypoints.length - 2, Math.floor(s));
+    var f = s - i;
+    return {
+      x: lerp(driftWaypoints[i].x, driftWaypoints[i + 1].x, f),
+      z: lerp(driftWaypoints[i].z, driftWaypoints[i + 1].z, f)
+    };
+  }
+
+  function evalDrift(tRaw) {
+    var t = tRaw % DRIFT_LOOP;
+    var p0 = driftWaypoints[0];
+    var f = {
+      t: t, phase: 1, title: "",
+      fx: p0.x, fy: state.tideLevel, fz: p0.z,
+      bx: p0.x, by: state.tideLevel - 2.4, bz: p0.z,
+      splash: 0, strike: false, rodBend: 0.10
+    };
+    if (t < 1.8) {
+      var k = clamp(t / 1.8, 0, 1);
+      f.phase = 1;
+      f.fx = lerp(AX + 2.2, p0.x, k);
+      f.fz = lerp(AZ - 0.8, p0.z, k);
+      f.fy = lerp(AY + 3.1, state.tideLevel, k) + Math.sin(k * Math.PI) * 6.8;
+      f.bx = f.fx; f.bz = f.fz; f.by = f.fy - 0.7;
+      f.rodBend = Math.sin(k * Math.PI) * 0.45;
+      if (k > 0.86) f.splash = (k - 0.86) / 0.14;
+      f.title = "1/3 캐스팅 & 채비 착수 (전면 골 입구)";
+    } else if (t < 8.3) {
+      var kd = (t - 1.8) / 6.5;
+      f.phase = 2;
+      var pos = sampleDriftCurve(kd);
+      f.fx = pos.x; f.fz = pos.z;
+      f.fy = state.tideLevel + Math.sin(t * 4.5) * 0.05;
+      var fl = getFlow(f.fx, f.fz);
+      var bed = sampleElev(f.fx, f.fz);
+      f.bx = f.fx + fl.vx * 1.1;
+      f.bz = f.fz + fl.vz * 1.1;
+      f.by = Math.max(bed + 0.55, f.fy - 3.6);
+      if (t - 1.8 < 0.7) f.splash = 1.0 - (t - 1.8) / 0.7;
+      f.rodBend = 0.12;
+      f.title = "2/3 암갈색 수중턱 브레이크라인 찌 흘림 (수심 " + bed.toFixed(1) + "m)";
+    } else {
+      var ks = (t - 8.3) / (DRIFT_LOOP - 8.3);
+      f.phase = 3;
+      var pe = driftWaypoints[driftWaypoints.length - 1];
+      f.fx = pe.x + Math.sin(ks * 20) * 0.28;
+      f.fz = pe.z + Math.cos(ks * 18) * 0.28;
+      f.fy = state.tideLevel - smoothstep(0, 0.4, ks) * 1.45;
+      var bedE = sampleElev(f.fx, f.fz);
+      f.bx = f.fx + 0.4; f.bz = f.fz - 0.3;
+      f.by = Math.max(bedE + 0.5, f.fy - 2.6);
+      f.strike = true;
+      f.rodBend = 0.84 + Math.sin(ks * 24) * 0.13;
+      f.title = "3/3 ⚡ 와류 포켓 입질! 구멍찌 잠김 · 챔질!";
+    }
+    return f;
+  }
+
+  /* =======================================================================
+     9. 3D 오브젝트 렌더러 (셰브론 조류 화살표 · 물고기 · 낚시인 · 쿼드콥터 드론)
+     ======================================================================= */
+  // ★ 레퍼런스 맵(캡처_2.JPG)과 동일한 3D 수면 투영 시안-화이트 셰브론(V-노치 다트) 조류 화살표
+  function renderChevronCurrents(timeSec) {
+    if (!state.showFlow) return;
+    var wy = state.tideLevel + 0.08;
+    var cycle = 7.5;
+
+    for (var i = 0; i < flowSeeds.length; i++) {
+      var sd = flowSeeds[i];
+      var u = (timeSec / cycle + sd.phase) % 1.0;
+      var fade = smoothstep(0.0, 0.16, u) * (1.0 - smoothstep(0.82, 1.0, u));
+      if (fade < 0.04) continue;
+
+      // RK2 중점 유선 적분 (물골 가속·수중여 우회 궤적 추종)
+      var px = sd.ox, pz = sd.oz;
+      var travel = u * 26.0;
+      var f1 = getFlow(px, pz);
+      var mx = px + f1.vx * travel * 0.5;
+      var mz = pz + f1.vz * travel * 0.5;
+      var f2 = getFlow(mx, mz);
+      px += f2.vx * travel;
+      pz += f2.vz * travel;
+
+      if (px < WORLD_MIN + 5 || px > WORLD_MAX - 5 || pz < WORLD_MIN + 5 || pz > WORLD_MAX - 5) continue;
+      if (sampleElev(px, pz) >= state.tideLevel - 0.25) continue;
+
+      var fn = getFlow(px, pz);
+      var spd = fn.knots;
+      if (spd < 0.04) continue;
+      var dx = fn.vx / spd, dz = fn.vz / spd;
+      var rx = -dz, rz = dx;
+
+      // 후방 시안 유선 꼬리 (Streamline tail)
+      var tailLen = clamp(4.2 + spd * 5.2, 4.5, 9.5);
+      var tx = px - dx * tailLen, tz = pz - dz * tailLen;
+      if (sampleElev(tx, tz) >= state.tideLevel - 0.15) continue;
+
+      var pHead = project(px + dx * 2.1, wy, pz + dz * 2.1);
+      var pNotch = project(px - dx * 0.45, wy, pz - dz * 0.45);
+      var pWingL = project(px - dx * 1.45 + rx * 1.42, wy, pz - dz * 1.45 + rz * 1.42);
+      var pWingR = project(px - dx * 1.45 - rx * 1.42, wy, pz - dz * 1.45 - rz * 1.42);
+      var pTail = project(tx, wy, tz);
+      if (!pHead || !pNotch || !pWingL || !pWingR || !pTail) continue;
+
+      ctx.save();
+      // 꼬리 그라데이션 선
+      var grad = ctx.createLinearGradient(pTail.sx, pTail.sy, pNotch.sx, pNotch.sy);
+      grad.addColorStop(0, "rgba(0, 217, 255, 0)");
+      grad.addColorStop(1, "rgba(56, 232, 255, " + (fade * 0.62).toFixed(2) + ")");
+      ctx.strokeStyle = grad;
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(pTail.sx, pTail.sy);
+      ctx.lineTo(pNotch.sx, pNotch.sy);
+      ctx.stroke();
+
+      // V-노치 델타 다트 헤드 (아이시 시안-화이트)
+      ctx.beginPath();
+      ctx.moveTo(pHead.sx, pHead.sy);
+      ctx.lineTo(pWingL.sx, pWingL.sy);
+      ctx.lineTo(pNotch.sx, pNotch.sy);
+      ctx.lineTo(pWingR.sx, pWingR.sy);
+      ctx.closePath();
+      ctx.fillStyle = "rgba(220, 252, 255, " + (fade * 0.94).toFixed(2) + ")";
+      ctx.fill();
+      ctx.strokeStyle = "rgba(34, 224, 255, " + (fade * 0.90).toFixed(2) + ")";
+      ctx.lineWidth = 0.9;
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  function renderFishSchools(timeSec, droneF) {
+    if (!state.showFish) return;
+    for (var s = 0; s < fishSchools.length; s++) {
+      var sc = fishSchools[s];
+      for (var k = 0; k < sc.n; k++) {
+        var a = timeSec * sc.sp + sc.ph + k * (Math.PI * 2 / sc.n);
+        var fx = sc.cx + Math.cos(a) * sc.rx;
+        var fz = sc.cz + Math.sin(a * 1.15) * sc.rz;
+        var fy = sc.y + Math.sin(timeSec * 1.8 + k) * 0.25;
+        var vx = -Math.sin(a) * sc.rx;
+        var vz = Math.cos(a * 1.15) * sc.rz * 1.15;
+
+        // 드론 미끼 물골 안착 시 인근 어군이 미끼로 돌진!
+        if (s === 0 && droneF && droneF.inWater && droneF.chum > 0.25) {
+          var pull = clamp(droneF.chum * 0.78, 0, 0.85);
+          fx = lerp(fx, droneF.rx + Math.cos(a * 3) * 2.1, pull);
+          fz = lerp(fz, droneF.rz + Math.sin(a * 3) * 2.1, pull);
+          fy = lerp(fy, droneF.ry + 0.2, pull);
+          vx = droneF.rx - fx; vz = droneF.rz - fz;
+        }
+
+        var bed = sampleElev(fx, fz);
+        if (fy < bed + 0.45) fy = bed + 0.45;
+        if (fy > state.tideLevel - 0.45) continue;
+
+        var vl = Math.sqrt(vx * vx + vz * vz) || 1;
+        var dx = vx / vl, dz = vz / vl;
+        var wag = Math.sin(timeSec * 8.5 + k * 1.7) * 0.35;
+        var px = -dz, pz = dx;
+
+        var pNose = project(fx + dx * 1.35, fy, fz + dz * 1.35);
+        var pMidL = project(fx + px * 0.48, fy + 0.16, fz + pz * 0.48);
+        var pMidR = project(fx - px * 0.48, fy - 0.14, fz - pz * 0.48);
+        var pTail = project(fx - dx * 1.45 + px * wag, fy, fz - dz * 1.45 + pz * wag);
+        if (!pNose || !pMidL || !pMidR || !pTail) continue;
+
+        ctx.save();
+        ctx.beginPath();
+        ctx.moveTo(pNose.sx, pNose.sy);
+        ctx.lineTo(pMidL.sx, pMidL.sy);
+        ctx.lineTo(pTail.sx, pTail.sy);
+        ctx.lineTo(pMidR.sx, pMidR.sy);
+        ctx.closePath();
+        ctx.fillStyle = "#ff6b2b";
+        ctx.fill();
+        ctx.strokeStyle = "#ffe066";
+        ctx.lineWidth = 0.85;
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+  }
+
+  function renderAnglerAndRod(aimDeg, rodBend) {
+    var baseY = Math.max(AY, sampleElev(AX, AZ));
+    var pFoot = project(AX, baseY, AZ);
+    var pHead = project(AX, baseY + 1.75, AZ);
+    if (!pFoot || !pHead) return { tx: AX + 3.2, ty: baseY + 3.2, tz: AZ - 0.5 };
+
+    // 발판 안전 링 & 3D 낚시인 실루엣
+    ring3D(AX, baseY + 0.05, AZ, 2.3, "rgba(56, 189, 248, 0.65)", 1.5);
+    line3D(AX - 0.25, baseY, AZ, AX - 0.1, baseY + 0.85, AZ, "#1e293b", 2.8);
+    line3D(AX + 0.25, baseY, AZ, AX + 0.1, baseY + 0.85, AZ, "#1e293b", 2.8);
+    line3D(AX, baseY + 0.85, AZ, AX, baseY + 1.48, AZ, "#ef4444", 4.2); // 구명조끼
+
+    var rHead = clamp(pHead.scale * 0.24, 2.5, 7.5);
+    ctx.save();
+    ctx.fillStyle = "#fde68a";
+    ctx.beginPath();
+    ctx.arc(pHead.sx, pHead.sy, Math.max(0.5, rHead), 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "#0284c7";
+    ctx.beginPath();
+    ctx.arc(pHead.sx, pHead.sy - rHead * 0.3, Math.max(0.5, rHead * 1.05), Math.PI, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    // 5.3m 갯바위 낚싯대 휨새 곡선
+    var rad = aimDeg * Math.PI / 180;
+    var fx = Math.sin(rad), fz = -Math.cos(rad);
+    var hX = AX + fx * 0.45, hY = baseY + 1.25, hZ = AZ + fz * 0.45;
+    var rodLen = 5.1;
+    var tipX = hX + fx * rodLen;
+    var tipZ = hZ + fz * rodLen;
+    var tipY = hY + 2.25 - rodBend * 1.65;
+    var midX = hX + fx * (rodLen * 0.54);
+    var midZ = hZ + fz * (rodLen * 0.54);
+    var midY = hY + 1.55 - rodBend * 0.52;
+
+    var pH = project(hX, hY, hZ), pM = project(midX, midY, midZ), pT = project(tipX, tipY, tipZ);
+    if (pH && pM && pT) {
+      ctx.save();
+      ctx.strokeStyle = "#e2e8f0";
+      ctx.lineWidth = 2.0;
+      ctx.beginPath();
+      ctx.moveTo(pH.sx, pH.sy);
+      ctx.quadraticCurveTo(pM.sx, pM.sy, pT.sx, pT.sy);
+      ctx.stroke();
+      ctx.fillStyle = "#fb923c";
+      ctx.beginPath();
+      ctx.arc(pT.sx, pT.sy, 2.3, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    if (pHead.zc < 330) {
+      drawPillTag(pHead.sx, pHead.sy - rHead - 6, "🎣 본 발판 (+2.1m)", "rgba(9, 22, 38, 0.90)", "#38bdf8", "#f8fafc");
+    }
+    return { tx: tipX, ty: tipY, tz: tipZ };
+  }
+
+  function renderQuadcopter(dx, dy, dz, yawDeg, payloadHeld, timeSec) {
+    var pC = project(dx, dy, dz);
+    if (!pC) return;
+    var arm = 2.15;
+    var baseA = yawDeg * Math.PI / 180 + Math.PI * 0.25;
+
+    for (var i = 0; i < 4; i++) {
+      var a = baseA + i * Math.PI * 0.5;
+      var rx = dx + Math.cos(a) * arm;
+      var rz = dz + Math.sin(a) * arm;
+      line3D(dx, dy, dz, rx, dy + 0.08, rz, "#cbd5e1", 2.2);
+      ring3D(rx, dy + 0.14, rz, 0.92, "rgba(165, 243, 252, 0.78)", 1.3);
+
+      // 회전 블레이드
+      var spin = timeSec * 26.0 + i * 1.3;
+      line3D(rx - Math.cos(spin) * 0.82, dy + 0.15, rz - Math.sin(spin) * 0.82,
+             rx + Math.cos(spin) * 0.82, dy + 0.15, rz + Math.sin(spin) * 0.82,
+             "rgba(255, 255, 255, 0.85)", 1.3);
+
+      var pLed = project(rx, dy + 0.05, rz);
+      if (pLed) {
+        ctx.save();
+        ctx.fillStyle = i < 2 ? "#22c55e" : "#00e5ff";
+        ctx.beginPath();
+        ctx.arc(pLed.sx, pLed.sy, 2.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+    }
+
+    var rBody = clamp(pC.scale * 0.75, 4.0, 12.0);
+    ctx.save();
+    ctx.fillStyle = "#0f172a";
+    ctx.strokeStyle = "#22d3ee";
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.arc(pC.sx, pC.sy, Math.max(0.5, rBody), 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+
+    if (payloadHeld) {
+      var pPay = project(dx, dy - 0.65, dz);
+      if (pPay) {
+        line3D(dx, dy - 0.1, dz, dx, dy - 0.65, dz, "#fbbf24", 1.5);
+        ctx.save();
+        ctx.fillStyle = "#f97316";
+        ctx.strokeStyle = "#fde047";
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.arc(pPay.sx, pPay.sy, Math.max(0.5, clamp(pPay.scale * 0.42, 3.0, 7.0)), 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+  }
+
+  /* =======================================================================
+     10. 메인 3-Pass 3D 렌더링 파이프라인
+     ======================================================================= */
+  function renderScene(nowMs) {
+    var timeSec = nowMs * 0.001;
+    var droneF = state.simMode === "drone" ? evalDrone(state.simTime) : null;
+    var driftF = state.simMode === "drift" ? evalDrift(state.simTime) : null;
+
+    if (state.camFollow && droneF && !state.wheelHeld) {
+      var fx = droneF.inWater ? droneF.rx : droneF.dx;
+      var fz = droneF.inWater ? droneF.rz : droneF.dz;
+      state.camTx = lerp(state.camTx, fx * 0.65 + AX * 0.35, 0.06);
+      state.camTz = lerp(state.camTz, fz * 0.65 + AZ * 0.35, 0.06);
+    }
+
+    updateCamera();
+    sortCellsBackToFront();
+
+    // 배경 스카이 / 해도 캔버스 클리어
+    var bg = ctx.createLinearGradient(0, 0, 0, H);
+    if (state.mapMode === "enc") {
+      bg.addColorStop(0, "#10253c");
+      bg.addColorStop(1, "#091829");
+    } else {
+      bg.addColorStop(0, "#040d18");
+      bg.addColorStop(0.55, "#07182b");
+      bg.addColorStop(1, "#040e1a");
+    }
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, W, H);
+
+    var tide = state.tideLevel;
+    var op = state.waterOpacity / 100.0;
+    var isOpaque = state.waterOpacity >= 100;
+
+    /* ---------------- PASS 1: 수중 해저 지형 & 암갈색 수중여 (Y <= tide) ---------------- */
+    if (!isOpaque) {
+      for (var idx = 0; idx < cellOrder.length; idx++) {
+        var cIdx = cellOrder[idx];
+        var i = cIdx % CELLS, j = (cIdx / CELLS) | 0;
+        var x0 = WORLD_MIN + i * STEP, x1 = x0 + STEP;
+        var z0 = WORLD_MIN + j * STEP, z1 = z0 + STEP;
+
+        var i00 = j * GRID_N + i, i10 = i00 + 1;
+        var i01 = (j + 1) * GRID_N + i, i11 = i01 + 1;
+        var y00 = elevGrid[i00], y10 = elevGrid[i10], y01 = elevGrid[i01], y11 = elevGrid[i11];
+
+        if (y00 >= tide && y10 >= tide && y01 >= tide && y11 >= tide) continue;
+
+        var cx = (x0 + x1) * 0.5, cz = (z0 + z1) * 0.5;
+
+        // 삼각형 T1
+        if (y00 < tide || y10 < tide || y01 < tide) {
+          var t1 = [{ x: x0, y: y00, z: z0 }, { x: x1, y: y10, z: z0 }, { x: x0, y: y01, z: z1 }];
+          var ct1 = (y00 <= tide && y10 <= tide && y01 <= tide) ? t1 : clipPolyPlane(t1, tide, false);
+          if (ct1.length >= 3) {
+            var rm1 = (reefGrid[i00] + reefGrid[i10] + reefGrid[i01]) / 3;
+            var col1 = shadeTriangle((y00 + y10 + y01) / 3, rm1,
+              (normX[i00] + normX[i10] + normX[i01]) / 3,
+              (normY[i00] + normY[i10] + normY[i01]) / 3,
+              (normZ[i00] + normZ[i10] + normZ[i01]) / 3, cx, cz, false);
+            var st1 = rm1 > 0.24
+              ? "rgba(38, 19, 8, 0.52)"
+              : (state.showGrid ? "rgba(125, 211, 252, 0.13)" : null);
+            fillPoly3D(ct1, col1, st1, rm1 > 0.24 ? 0.85 : 0.55);
+          }
+        }
+
+        // 삼각형 T2
+        if (y10 < tide || y11 < tide || y01 < tide) {
+          var t2 = [{ x: x1, y: y10, z: z0 }, { x: x1, y: y11, z: z1 }, { x: x0, y: y01, z: z1 }];
+          var ct2 = (y10 <= tide && y11 <= tide && y01 <= tide) ? t2 : clipPolyPlane(t2, tide, false);
+          if (ct2.length >= 3) {
+            var rm2 = (reefGrid[i10] + reefGrid[i11] + reefGrid[i01]) / 3;
+            var col2 = shadeTriangle((y10 + y11 + y01) / 3, rm2,
+              (normX[i10] + normX[i11] + normX[i01]) / 3,
+              (normY[i10] + normY[i11] + normY[i01]) / 3,
+              (normZ[i10] + normZ[i11] + normZ[i01]) / 3, cx, cz, false);
+            var st2 = rm2 > 0.24
+              ? "rgba(38, 19, 8, 0.52)"
+              : (state.showGrid ? "rgba(125, 211, 252, 0.13)" : null);
+            fillPoly3D(ct2, col2, st2, rm2 > 0.24 ? 0.85 : 0.55);
+          }
+        }
+      }
+
+      // 마칭 트라이앵글 등심선 & 보라색 [10m] 태그 & 측심 기호
+      if (state.showContours) {
+        for (var c = 0; c < contourLevels.length; c++) {
+          var cl = contourLevels[c];
+          if (cl.level >= tide) continue;
+          ctx.save();
+          ctx.strokeStyle = cl.color;
+          ctx.lineWidth = cl.lw;
+          ctx.beginPath();
+          for (var s = 0; s < cl.segs.length; s++) {
+            var sg = cl.segs[s];
+            var pA = project(sg.x1, cl.level + 0.05, sg.z1);
+            var pB = project(sg.x2, cl.level + 0.05, sg.z2);
+            if (pA && pB) {
+              ctx.moveTo(pA.sx, pA.sy);
+              ctx.lineTo(pB.sx, pB.sy);
+            }
+          }
+          ctx.stroke();
+          ctx.restore();
+        }
+
+        // [10m] 보라색 등심선 알약 태그
+        for (var ti = 0; ti < tags10m.length; ti++) {
+          var tg = tags10m[ti];
+          var pTg = project(tg.x, tg.y + 0.15, tg.z);
+          if (pTg && pTg.zc < 430) {
+            ctx.save();
+            drawRoundRect(ctx, pTg.sx - 16, pTg.sy - 8, 32, 16, 5);
+            ctx.fillStyle = "rgba(58, 22, 94, 0.88)";
+            ctx.fill();
+            ctx.strokeStyle = "#c084fc";
+            ctx.lineWidth = 1.1;
+            ctx.stroke();
+            ctx.fillStyle = "#e9d5ff";
+            ctx.font = "800 10px -apple-system, sans-serif";
+            ctx.textAlign = "center";
+            ctx.textBaseline = "middle";
+            ctx.fillText("10m", pTg.sx, pTg.sy);
+            ctx.restore();
+          }
+        }
+
+        // 표준 해도 하첨자 측심 숫자 (0₅, 7₄, 11₉, 12₅, R, M, S)
+        for (var si = 0; si < chartSoundings.length; si++) {
+          var sd = chartSoundings[si];
+          var syEl = sampleElev(sd.x, sd.z);
+          if (syEl >= tide) continue;
+          var pSd = project(sd.x, syEl + 0.18, sd.z);
+          if (!pSd || pSd.zc > 430) continue;
+          ctx.save();
+          ctx.fillStyle = sd.sym ? "rgba(253, 224, 71, 0.85)" : "rgba(203, 213, 225, 0.85)";
+          ctx.font = sd.sym ? "italic 800 11px Georgia, serif" : "700 11px -apple-system, sans-serif";
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.fillText(sd.m, pSd.sx, pSd.sy);
+          if (sd.s) {
+            ctx.font = "700 8.5px -apple-system, sans-serif";
+            ctx.fillText(sd.s, pSd.sx + 7.5, pSd.sy + 3.5);
+          }
+          ctx.restore();
+        }
+      }
+
+      // 3D 물고기 떼
+      renderFishSchools(timeSec, droneF);
+
+      // 수중 드론 투하 채비 & 집어제 확산 파티클
+      if (droneF && droneF.inWater) {
+        line3D(droneF.rx, tide, droneF.rz, droneF.rx, droneF.ry, droneF.rz, "rgba(224, 242, 254, 0.85)", 1.3, [3, 3]);
+        var pRig = project(droneF.rx, droneF.ry, droneF.rz);
+        if (pRig) {
+          for (var cp = 0; cp < 12; cp++) {
+            var ca = cp * 2.39 + timeSec * 1.4;
+            var cr = (0.6 + (cp / 12) * 4.5) * droneF.chum;
+            var pCh = project(droneF.rx + Math.cos(ca) * cr, droneF.ry + Math.sin(cp + timeSec) * 0.45, droneF.rz + Math.sin(ca) * cr);
+            if (pCh) {
+              ctx.fillStyle = "rgba(251, 191, 36, " + (0.75 * (1 - cp / 14)).toFixed(2) + ")";
+              ctx.beginPath();
+              ctx.arc(pCh.sx, pCh.sy, 2.0, 0, Math.PI * 2);
+              ctx.fill();
+            }
+          }
+          ctx.fillStyle = "#f97316";
+          ctx.strokeStyle = "#fef08a";
+          ctx.lineWidth = 1.4;
+          ctx.beginPath();
+          ctx.arc(pRig.sx, pRig.sy, 4.4, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+        }
+      }
+
+      // 수중 찌 흘림 목줄·봉돌·미끼
+      if (driftF && driftF.phase >= 2) {
+        line3D(driftF.fx, Math.min(tide, driftF.fy), driftF.fz, driftF.bx, driftF.by, driftF.bz, "rgba(254, 215, 170, 0.85)", 1.3);
+        var pBait = project(driftF.bx, driftF.by, driftF.bz);
+        if (pBait) {
+          ctx.fillStyle = "#fb923c";
+          ctx.beginPath();
+          ctx.arc(pBait.sx, pBait.sy, 3.2, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+    }
+
+    /* ---------------- PASS 2: 수면 레이어 & 외곽 수층 단면 벽 (Y = tide) ---------------- */
+    if (op > 0.01) {
+      var wAlpha = isOpaque ? 1.0 : clamp(op * 0.76, 0.05, 0.94);
+      var wFill = state.mapMode === "enc"
+        ? (isOpaque ? "rgb(142, 198, 234)" : "rgba(125, 192, 235, " + wAlpha.toFixed(3) + ")")
+        : (isOpaque ? "rgb(13, 72, 104)" : "rgba(12, 82, 118, " + wAlpha.toFixed(3) + ")");
+
+      // 외곽 4면 수층 절단면(Cutaway Sea Walls) 먼저 렌더
+      var wallCol = state.mapMode === "enc"
+        ? "rgba(96, 158, 202, " + clamp(wAlpha * 0.85, 0.1, 0.95).toFixed(2) + ")"
+        : "rgba(7, 46, 72, " + clamp(wAlpha * 0.90, 0.1, 0.96).toFixed(2) + ")";
+      drawCutawayWall(WORLD_MAX, true, tide, wallCol);
+      drawCutawayWall(WORLD_MAX, false, tide, wallCol);
+      drawCutawayWall(WORLD_MIN, false, tide, wallCol);
+
+      // 수면 타일 메쉬 (16x16 서브타일 원근 정확 투영)
+      var wStep = 20.0;
+      var wLine = (!isOpaque && state.showGrid) ? "rgba(125, 211, 252, 0.11)" : null;
+      for (var wz = WORLD_MIN; wz < WORLD_MAX; wz += wStep) {
+        for (var wx = WORLD_MIN; wx < WORLD_MAX; wx += wStep) {
+          var q = [
+            { x: wx, y: tide, z: wz },
+            { x: wx + wStep, y: tide, z: wz },
+            { x: wx + wStep, y: tide, z: wz + wStep },
+            { x: wx, y: tide, z: wz + wStep }
+          ];
+          fillPoly3D(q, wFill, wLine, 0.5);
+        }
+      }
+    }
+
+    /* ---------------- PASS 3: 수면 위 해안 암반·포말·조류화살표·드론·배지 ---------------- */
+    for (var idx3 = 0; idx3 < cellOrder.length; idx3++) {
+      var cIdx3 = cellOrder[idx3];
+      var i3 = cIdx3 % CELLS, j3 = (cIdx3 / CELLS) | 0;
+      var lx0 = WORLD_MIN + i3 * STEP, lx1 = lx0 + STEP;
+      var lz0 = WORLD_MIN + j3 * STEP, lz1 = lz0 + STEP;
+      var li00 = j3 * GRID_N + i3, li10 = li00 + 1;
+      var li01 = (j3 + 1) * GRID_N + i3, li11 = li01 + 1;
+      var ly00 = elevGrid[li00], ly10 = elevGrid[li10], ly01 = elevGrid[li01], ly11 = elevGrid[li11];
+
+      if (ly00 <= tide && ly10 <= tide && ly01 <= tide && ly11 <= tide) continue;
+      var lcx = (lx0 + lx1) * 0.5, lcz = (lz0 + lz1) * 0.5;
+
+      // 상부 T1 (clipAbove)
+      if (ly00 > tide || ly10 > tide || ly01 > tide) {
+        var lt1 = [{ x: lx0, y: ly00, z: lz0 }, { x: lx1, y: ly10, z: lz0 }, { x: lx0, y: ly01, z: lz1 }];
+        var clt1 = (ly00 >= tide && ly10 >= tide && ly01 >= tide) ? lt1 : clipPolyPlane(lt1, tide, true);
+        if (clt1.length >= 3) {
+          var lcol1 = shadeTriangle((ly00 + ly10 + ly01) / 3, 0,
+            (normX[li00] + normX[li10] + normX[li01]) / 3,
+            (normY[li00] + normY[li10] + normY[li01]) / 3,
+            (normZ[li00] + normZ[li10] + normZ[li01]) / 3, lcx, lcz, true);
+          fillPoly3D(clt1, lcol1, "rgba(22, 28, 34, 0.34)", 0.6);
+        }
+      }
+      // 상부 T2 (clipAbove)
+      if (ly10 > tide || ly11 > tide || ly01 > tide) {
+        var lt2 = [{ x: lx1, y: ly10, z: lz0 }, { x: lx1, y: ly11, z: lz1 }, { x: lx0, y: ly01, z: lz1 }];
+        var clt2 = (ly10 >= tide && ly11 >= tide && ly01 >= tide) ? lt2 : clipPolyPlane(lt2, tide, true);
+        if (clt2.length >= 3) {
+          var lcol2 = shadeTriangle((ly10 + ly11 + ly01) / 3, 0,
+            (normX[li10] + normX[li11] + normX[li01]) / 3,
+            (normY[li10] + normY[li11] + normY[li01]) / 3,
+            (normZ[li10] + normZ[li11] + normZ[li01]) / 3, lcx, lcz, true);
+          fillPoly3D(clt2, lcol2, "rgba(22, 28, 34, 0.34)", 0.6);
+        }
+      }
+
+      // 해안선 흰 파도 포말 (Waterline Surf Foam)
+      var cross1 = (ly00 - tide) * (ly10 - tide) < 0;
+      var cross2 = (ly10 - tide) * (ly11 - tide) < 0;
+      if (cross1 || cross2) {
+        var pulse = 0.55 + 0.35 * Math.sin(timeSec * 2.8 + lcz * 0.14);
+        var fxA = lx0 + ((tide - ly00) / ((ly10 - ly00) || 1e-4)) * STEP;
+        if (cross1) {
+          line3D(fxA, tide + 0.07, lz0, fxA + 1.1, tide + 0.07, lz0 + 2.5, "rgba(240, 250, 255, " + pulse.toFixed(2) + ")", 2.0);
+        }
+      }
+    }
+
+    // 위성지도 해안 소나무 숲 수관 캐노피
+    if (state.mapMode === "sat") {
+      for (var pi = 0; pi < pineTrees.length; pi++) {
+        var tr = pineTrees[pi];
+        if (tr.y <= tide + 1.5) continue;
+        var pTr = project(tr.x, tr.y + 1.25, tr.z);
+        if (!pTr || pTr.zc > 470) continue;
+        var rr = clamp(pTr.scale * tr.r * 0.52, 2.0, 12.0);
+        ctx.fillStyle = tr.sh > 0.5 ? "rgba(30, 74, 42, 0.90)" : "rgba(22, 58, 32, 0.90)";
+        ctx.beginPath();
+        ctx.arc(pTr.sx, pTr.sy, Math.max(0.5, rr), 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    // ★ 레퍼런스 맵 동일한 시안-화이트 셰브론 다트 유체 조류 화살표
+    renderChevronCurrents(timeSec);
+
+    // 주황색 찌 흘림 가이드 곡선
+    ctx.save();
+    ctx.setLineDash([6, 4]);
+    ctx.strokeStyle = "rgba(255, 122, 26, 0.82)";
+    ctx.lineWidth = 2.0;
+    ctx.beginPath();
+    var dStarted = false;
+    for (var du = 0; du <= 20; du++) {
+      var dp = sampleDriftCurve(du / 20);
+      var pDp = project(dp.x, tide + 0.11, dp.z);
+      if (pDp) {
+        if (!dStarted) { ctx.moveTo(pDp.sx, pDp.sy); dStarted = true; }
+        else ctx.lineTo(pDp.sx, pDp.sy);
+      }
+    }
+    if (dStarted) ctx.stroke();
+    ctx.restore();
+
+    // 080° 레이저 조준선 & 거리 눈금 (50m, 95m 타겟 링)
+    var tgtXZ = bearDistToXZ(AX, AZ, state.targetBear, state.targetDist);
+    if (state.showAim) {
+      var endXZ = bearDistToXZ(AX, AZ, state.targetBear, 138);
+      line3D(AX, tide + 0.12, AZ, endXZ.x, tide + 0.12, endXZ.z, "rgba(0, 229, 255, 0.78)", 1.7, [7, 5]);
+      var m50 = bearDistToXZ(AX, AZ, state.targetBear, 50);
+      var p50 = project(m50.x, tide + 0.25, m50.z);
+      if (p50 && p50.zc < 400) {
+        drawPillTag(p50.sx, p50.sy, "50m", "rgba(9, 24, 42, 0.85)", "rgba(56, 189, 248, 0.55)", "#bae6fd");
+      }
+      ring3D(tgtXZ.x, tide + 0.12, tgtXZ.z, 3.6 + Math.sin(timeSec * 4.2) * 0.45, "rgba(0, 229, 255, 0.90)", 1.9);
+      ring3D(tgtXZ.x, tide + 0.12, tgtXZ.z, 1.3, "#facc15", 1.5);
+    }
+
+    // 드론 비행 아치 궤적 가이드
+    if (state.showDronePath) {
+      ctx.save();
+      ctx.setLineDash([4, 4]);
+      ctx.strokeStyle = "rgba(56, 189, 248, 0.55)";
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      var aSt = false;
+      for (var sA = 0; sA <= 18; sA++) {
+        var uA = sA / 18;
+        var axp = lerp(AX + 1.8, tgtXZ.x, uA);
+        var azp = lerp(AZ - 1.4, tgtXZ.z, uA);
+        var ayp = 16.0 + Math.sin(uA * Math.PI) * 1.2;
+        var pAr = project(axp, ayp, azp);
+        if (pAr) {
+          if (!aSt) { ctx.moveTo(pAr.sx, pAr.sy); aSt = true; }
+          else ctx.lineTo(pAr.sx, pAr.sy);
+        }
+      }
+      if (aSt) ctx.stroke();
+      ctx.restore();
+    }
+
+    // 본 발판 3D 낚시인 & 낚싯대
+    var activeBend = droneF ? droneF.rodBend : (driftF ? driftF.rodBend : 0.08);
+    var aimForRod = driftF ? 74 : state.targetBear;
+    var rodTip = state.showAngler
+      ? renderAnglerAndRod(aimForRod, activeBend)
+      : { tx: AX + 2.5, ty: AY + 3.0, tz: AZ - 0.4 };
+
+    // 🛸 드론 물골 투하 실시간 렌더링
+    if (droneF) {
+      if (droneF.laserOn) {
+        line3D(droneF.dx, droneF.dy - 0.5, droneF.dz, droneF.dx, tide + 0.08, droneF.dz, "rgba(34, 211, 238, 0.78)", 1.6, [4, 4]);
+        var ld = sampleElev(droneF.dx, droneF.dz);
+        if (!isOpaque && ld < tide) {
+          line3D(droneF.dx, tide, droneF.dz, droneF.dx, ld, droneF.dz, "rgba(250, 204, 21, 0.55)", 1.3, [3, 3]);
+        }
+        ring3D(droneF.dx, tide + 0.1, droneF.dz, 2.8, "#22d3ee", 1.7);
+      }
+
+      if (droneF.droneVis) {
+        renderQuadcopter(droneF.dx, droneF.dy, droneF.dz, state.targetBear, droneF.payloadHeld, timeSec);
+        var pDr = project(droneF.dx, droneF.dy + 1.9, droneF.dz);
+        if (pDr) {
+          var curDist = xzToBearDist(AX, AZ, droneF.dx, droneF.dz).dist;
+          var subD = sampleElev(droneF.dx, droneF.dz);
+          drawPillTag(pDr.sx, pDr.sy,
+            droneF.stage === 4 ? "🛸 RTH 자동귀환중" : ("🛸 " + curDist.toFixed(0) + "m · 직하 " + subD.toFixed(1) + "m"),
+            "rgba(8, 28, 46, 0.92)", "#22d3ee", "#ecfeff");
+        }
+      }
+
+      // 공중 낙하 중 미끼 페이로드
+      if (!droneF.payloadHeld && !droneF.inWater) {
+        var pDrop = project(droneF.rx, droneF.ry, droneF.rz);
+        if (pDrop) {
+          ctx.fillStyle = "#f97316";
+          ctx.beginPath();
+          ctx.arc(pDrop.sx, pDrop.sy, 4.5, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+
+      // 원줄 (낚싯대 초릿대 -> 미끼/수면 입수점)
+      var lineEndY = droneF.inWater ? tide + 0.06 : droneF.ry;
+      var pTip = project(rodTip.tx, rodTip.ty, rodTip.tz);
+      var pEnd = project(droneF.rx, lineEndY, droneF.rz);
+      if (pTip && pEnd) {
+        ctx.save();
+        ctx.strokeStyle = droneF.strike ? "#fde047" : "rgba(224, 242, 254, 0.86)";
+        ctx.lineWidth = droneF.strike ? 2.1 : 1.3;
+        ctx.beginPath();
+        ctx.moveTo(pTip.sx, pTip.sy);
+        var sag = droneF.strike ? 0 : 14;
+        ctx.quadraticCurveTo((pTip.sx + pEnd.sx) * 0.5, (pTip.sy + pEnd.sy) * 0.5 + sag, pEnd.sx, pEnd.sy);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      if (droneF.splash > 0.02) {
+        ring3D(droneF.rx, tide + 0.1, droneF.rz, (1.0 - droneF.splash) * 7.5 + 1.0, "rgba(224, 242, 254, 0.9)", 2.0);
+        ring3D(droneF.rx, tide + 0.1, droneF.rz, (1.0 - droneF.splash) * 4.2 + 0.6, "rgba(34, 211, 238, 0.85)", 1.5);
+      }
+
+      if (droneF.strike) {
+        var sr = ((timeSec * 2.4) % 1.0) * 8.0 + 1.2;
+        ring3D(droneF.rx, tide + 0.12, droneF.rz, sr, "#fbbf24", 2.4);
+        ring3D(droneF.rx, tide + 0.12, droneF.rz, sr * 0.55, "#f97316", 2.0);
+        var pSt = project(droneF.rx, tide + 1.8, droneF.rz);
+        if (pSt) {
+          drawPillTag(pSt.sx, pSt.sy, "⚡ " + pad3(state.targetBear) + "°·" + state.targetDist + "m 물골 대물 입질!", "rgba(124, 45, 18, 0.95)", "#fbbf24", "#fef08a");
+        }
+      }
+    }
+
+    // 🎯 3단계 찌 흘림 공략 렌더링
+    if (driftF) {
+      var pRT = project(rodTip.tx, rodTip.ty, rodTip.tz);
+      var pFl = project(driftF.fx, Math.max(tide - 0.1, driftF.fy), driftF.fz);
+      if (pRT && pFl) {
+        ctx.save();
+        ctx.strokeStyle = driftF.strike ? "#fde047" : "rgba(254, 215, 170, 0.88)";
+        ctx.lineWidth = driftF.strike ? 2.0 : 1.35;
+        ctx.beginPath();
+        ctx.moveTo(pRT.sx, pRT.sy);
+        ctx.quadraticCurveTo((pRT.sx + pFl.sx) * 0.5, (pRT.sy + pFl.sy) * 0.5 + (driftF.strike ? 0 : 12), pFl.sx, pFl.sy);
+        ctx.stroke();
+        ctx.restore();
+      }
+      if (driftF.fy >= tide - 0.25 || !isOpaque) {
+        var pBuoy = project(driftF.fx, driftF.fy, driftF.fz);
+        if (pBuoy) {
+          var br = clamp(pBuoy.scale * 0.45, 3.5, 7.5);
+          ctx.save();
+          ctx.fillStyle = "#ff4d1a";
+          ctx.strokeStyle = "#fde047";
+          ctx.lineWidth = 1.6;
+          ctx.beginPath();
+          ctx.arc(pBuoy.sx, pBuoy.sy, Math.max(0.5, br), 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+          ctx.restore();
+        }
+      }
+      if (driftF.splash > 0.02) {
+        ring3D(driftF.fx, tide + 0.1, driftF.fz, (1.0 - driftF.splash) * 6.0 + 0.8, "rgba(255, 255, 255, 0.88)", 1.8);
+      }
+      if (driftF.strike) {
+        var sr2 = ((timeSec * 2.5) % 1.0) * 6.8 + 1.0;
+        ring3D(driftF.fx, tide + 0.12, driftF.fz, sr2, "#fbbf24", 2.3);
+        var pSb = project(driftF.fx, tide + 1.6, driftF.fz);
+        if (pSb) {
+          drawPillTag(pSb.sx, pSb.sy, "⚡ 입질! 구멍찌 잠김!", "rgba(124, 45, 18, 0.95)", "#fb923c", "#ffedd5");
+        }
+      }
+    }
+
+    // 🖱️ 마우스 휠 클릭 자유 시뮬레이션 초점 타겟 레티클 (⊕ + 해저 수직 측심선)
+    if (state.wheelHeld || state.focalMoved) {
+      var fxC = clamp(state.camTx, WORLD_MIN, WORLD_MAX);
+      var fzC = clamp(state.camTz, WORLD_MIN, WORLD_MAX);
+      var fBed = sampleElev(fxC, fzC);
+      var fSurf = Math.max(tide, fBed);
+      var rAl = state.wheelHeld ? 0.95 : 0.50;
+      ring3D(fxC, fSurf + 0.09, fzC, 3.3 + Math.sin(timeSec * 5.5) * 0.4, "rgba(0, 229, 255, " + rAl + ")", state.wheelHeld ? 2.1 : 1.3);
+      ring3D(fxC, fSurf + 0.09, fzC, 1.0, "rgba(251, 191, 36, " + rAl + ")", 1.5);
+      line3D(fxC - 4.5, fSurf + 0.09, fzC, fxC + 4.5, fSurf + 0.09, fzC, "rgba(0, 229, 255, " + (rAl * 0.75) + ")", 1.2);
+      line3D(fxC, fSurf + 0.09, fzC - 4.5, fxC, fSurf + 0.09, fzC + 4.5, "rgba(0, 229, 255, " + (rAl * 0.75) + ")", 1.2);
+
+      if (fBed < tide && !isOpaque) {
+        line3D(fxC, tide, fzC, fxC, fBed, fzC, "rgba(251, 191, 36, " + (rAl * 0.85) + ")", 1.5, [3, 3]);
+      }
+      if (state.wheelHeld) {
+        var pFoc = project(fxC, fSurf + 1.6, fzC);
+        if (pFoc) {
+          var rd = tide - fBed;
+          var ftLbl = rd > 0 ? ("⊕ 실수심 " + rd.toFixed(1) + "m (기준 " + fBed.toFixed(1) + "m)") : ("⊕ 육상 +" + fBed.toFixed(1) + "m");
+          drawPillTag(pFoc.sx, pFoc.sy, ftLbl, "rgba(8, 24, 42, 0.93)", "#00e5ff", "#a5f3fc");
+        }
+      }
+    }
+
+    // 클릭 소나 탐색 핀
+    if (state.sonarPin && (nowMs - state.sonarPin.time < 4800)) {
+      var sp = state.sonarPin;
+      var age = (nowMs - sp.time) * 0.001;
+      var syTop = Math.max(tide, sp.elev);
+      ring3D(sp.x, syTop + 0.1, sp.z, 1.4 + (age % 1.2) * 4.2, "rgba(56, 189, 248, 0.85)", 1.7);
+      if (sp.elev < tide && !isOpaque) {
+        line3D(sp.x, tide, sp.z, sp.x, sp.elev, sp.z, "#38bdf8", 1.5, [3, 3]);
+      }
+      var pSn = project(sp.x, syTop + 1.5, sp.z);
+      if (pSn) {
+        var rDep = tide - sp.elev;
+        var sTxt = rDep > 0 ? ("📡 실수심 " + rDep.toFixed(1) + "m") : ("📡 육상 +" + sp.elev.toFixed(1) + "m");
+        drawPillTag(pSn.sx, pSn.sy, sTxt, "rgba(9, 24, 42, 0.94)", "#38bdf8", "#e0f2fe");
+      }
+    }
+
+    // 흰색 캡슐형 ①~④ 번호 포인트 배지 (레퍼런스 맵 캡처_2.JPG 스타일)
+    badgeBoxes = [];
+    if (state.showBadges) {
+      for (var bi = 0; bi < tacticalPoints.length; bi++) {
+        var pt = tacticalPoints[bi];
+        var py = sampleElev(pt.x, pt.z);
+        var stemBase = isOpaque ? tide : py;
+        var badgeY = Math.max(tide, py) + 2.4 + (bi % 2) * 1.1;
+        var pBase = project(pt.x, stemBase, pt.z);
+        var pTop = project(pt.x, badgeY, pt.z);
+        if (!pBase || !pTop || pTop.zc > 540) continue;
+
+        ctx.save();
+        ctx.strokeStyle = "rgba(255, 255, 255, 0.86)";
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(pBase.sx, pBase.sy);
+        ctx.lineTo(pTop.sx, pTop.sy);
+        ctx.stroke();
+        ctx.fillStyle = "#ffffff";
+        ctx.beginPath();
+        ctx.arc(pBase.sx, pBase.sy, 2.7, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.font = "800 11.5px -apple-system, BlinkMacSystemFont, 'Malgun Gothic', sans-serif";
+        var tw = ctx.measureText(pt.label).width;
+        var bw = tw + 34, bh = 25;
+        var bx = pTop.sx - 12, by = pTop.sy - bh - 2;
+        var isSel = state.activePointId === pt.id;
+
+        ctx.shadowColor = "rgba(0, 0, 0, 0.45)";
+        ctx.shadowBlur = 10;
+        drawRoundRect(ctx, bx, by, bw, bh, 12.5);
+        ctx.fillStyle = isSel ? "#ffffff" : "rgba(248, 250, 252, 0.95)";
+        ctx.fill();
+        ctx.shadowBlur = 0;
+        ctx.strokeStyle = isSel ? pt.color : "rgba(148, 163, 184, 0.65)";
+        ctx.lineWidth = isSel ? 2.2 : 1.2;
+        ctx.stroke();
+
+        // 좌측 컬러 원형 번호 아이콘
+        var cxN = bx + 12.5, cyN = by + bh * 0.5;
+        ctx.fillStyle = pt.color;
+        ctx.beginPath();
+        ctx.arc(cxN, cyN, 8.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = "#ffffff";
+        ctx.font = "900 10.5px -apple-system, sans-serif";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(pt.num, cxN, cyN + 0.5);
+
+        ctx.fillStyle = "#0f172a";
+        ctx.font = "800 11.5px -apple-system, BlinkMacSystemFont, 'Malgun Gothic', sans-serif";
+        ctx.textAlign = "left";
+        ctx.fillText(pt.label, bx + 25, cyN + 0.5);
+        ctx.restore();
+
+        badgeBoxes.push({ x: bx, y: by, w: bw, h: bh, pt: pt });
+      }
+    }
+  }
+
+  function drawCutawayWall(fixedCoord, isConstX, tide, fillCol) {
+    var poly = [];
+    if (isConstX) {
+      poly.push({ x: fixedCoord, y: tide, z: WORLD_MIN });
+      poly.push({ x: fixedCoord, y: tide, z: WORLD_MAX });
+      for (var j = GRID_N - 1; j >= 0; j -= 2) {
+        var z = WORLD_MIN + j * STEP;
+        poly.push({ x: fixedCoord, y: Math.min(tide, sampleElev(fixedCoord, z)), z: z });
+      }
+    } else {
+      poly.push({ x: WORLD_MIN, y: tide, z: fixedCoord });
+      poly.push({ x: WORLD_MAX, y: tide, z: fixedCoord });
+      for (var i = GRID_N - 1; i >= 0; i -= 2) {
+        var x = WORLD_MIN + i * STEP;
+        poly.push({ x: x, y: Math.min(tide, sampleElev(x, fixedCoord)), z: fixedCoord });
+      }
+    }
+    fillPoly3D(poly, fillCol, null, 0);
+  }
+
+  /* =======================================================================
+     11. 회전 나침반 & 2D 수중단면도 (암갈색 수중여 + 물골 타겟 표시)
+     ======================================================================= */
+  function renderCompass() {
+    var cw = compassCv.width, ch = compassCv.height;
+    var cx = cw * 0.5, cy = ch * 0.5, r = cw * 0.39;
+    compassCtx.clearRect(0, 0, cw, ch);
+
+    compassCtx.strokeStyle = "rgba(148, 163, 184, 0.35)";
+    compassCtx.lineWidth = 2;
+    compassCtx.beginPath();
+    compassCtx.arc(cx, cy, r, 0, Math.PI * 2);
+    compassCtx.stroke();
+
+    // 카메라가 바라보는 진방위 계산
+    var lookBear = (Math.atan2(camFwd.x, -camFwd.z) * 180 / Math.PI + 360) % 360;
+    var rot = -lookBear * Math.PI / 180;
+
+    compassCtx.save();
+    compassCtx.translate(cx, cy);
+    compassCtx.rotate(rot);
+
+    // 북쪽 빨간 바늘
+    compassCtx.fillStyle = "#ef4444";
+    compassCtx.beginPath();
+    compassCtx.moveTo(0, -r + 5);
+    compassCtx.lineTo(6, 2);
+    compassCtx.lineTo(-6, 2);
+    compassCtx.closePath();
+    compassCtx.fill();
+
+    // 남쪽 시안 바늘
+    compassCtx.fillStyle = "#38bdf8";
+    compassCtx.beginPath();
+    compassCtx.moveTo(0, r - 5);
+    compassCtx.lineTo(5, 2);
+    compassCtx.lineTo(-5, 2);
+    compassCtx.closePath();
+    compassCtx.fill();
+
+    // 현재 조류 방향 화살표 링 표시
+    var tRad = state.tideDir * Math.PI / 180;
+    compassCtx.strokeStyle = "#22d3ee";
+    compassCtx.lineWidth = 2.5;
+    compassCtx.beginPath();
+    compassCtx.arc(0, 0, r - 2, tRad - Math.PI * 0.5 - 0.22, tRad - Math.PI * 0.5 + 0.22);
+    compassCtx.stroke();
+    compassCtx.restore();
+
+    compassCtx.fillStyle = "#f8fafc";
+    compassCtx.font = "800 15px -apple-system, sans-serif";
+    compassCtx.textAlign = "center";
+    compassCtx.fillText("N " + pad3(lookBear) + "°", cx, ch - 8);
+  }
+
+  function renderProfile2D() {
+    if (!state.profileOpen) return;
+    var pw = profileCv.width, ph = profileCv.height;
+    profileCtx.clearRect(0, 0, pw, ph);
+    profileCtx.fillStyle = "#061322";
+    profileCtx.fillRect(0, 0, pw, ph);
+
+    var maxD = 140.0;
+    var yMax = 4.5, yMin = -13.5;
+    var padL = 34, padR = 12, padT = 14, padB = 20;
+    var gw = pw - padL - padR, gh = ph - padT - padB;
+
+    function xOf(d) { return padL + (d / maxD) * gw; }
+    function yOf(el) { return padT + ((yMax - el) / (yMax - yMin)) * gh; }
+
+    var yTide = yOf(state.tideLevel);
+    // 수층 배경
+    profileCtx.fillStyle = "rgba(14, 116, 170, 0.34)";
+    profileCtx.fillRect(padL, yTide, gw, padT + gh - yTide);
+
+    // 등심 가이드선 (0m, -5m, -10m 보라색)
+    var gls = [0, -5, -10];
+    for (var gi = 0; gi < gls.length; gi++) {
+      var gy = yOf(gls[gi]);
+      profileCtx.strokeStyle = gls[gi] === -10 ? "rgba(184, 77, 255, 0.65)" : "rgba(148, 163, 184, 0.20)";
+      profileCtx.lineWidth = gls[gi] === -10 ? 1.4 : 1.0;
+      profileCtx.beginPath();
+      profileCtx.moveTo(padL, gy);
+      profileCtx.lineTo(padL + gw, gy);
+      profileCtx.stroke();
+      profileCtx.fillStyle = gls[gi] === -10 ? "#d8b4fe" : "#94a3b8";
+      profileCtx.font = "700 9.5px -apple-system, sans-serif";
+      profileCtx.textAlign = "right";
+      profileCtx.fillText(gls[gi] + "m", padL - 4, gy + 3);
+    }
+
+    // 해저 지형 폴리곤
+    profileCtx.beginPath();
+    profileCtx.moveTo(xOf(0), padT + gh);
+    for (var d = 0; d <= maxD; d += 2) {
+      var xz = bearDistToXZ(AX, AZ, state.targetBear, d);
+      profileCtx.lineTo(xOf(d), yOf(sampleElev(xz.x, xz.z)));
+    }
+    profileCtx.lineTo(xOf(maxD), padT + gh);
+    profileCtx.closePath();
+    profileCtx.fillStyle = "#16324a";
+    profileCtx.fill();
+
+    // 암갈색 수중여 구간 하이라이트 스트로크
+    for (var d2 = 0; d2 < maxD; d2 += 2) {
+      var pA = bearDistToXZ(AX, AZ, state.targetBear, d2);
+      var pB = bearDistToXZ(AX, AZ, state.targetBear, d2 + 2);
+      var eA = sampleElev(pA.x, pA.z), eB = sampleElev(pB.x, pB.z);
+      var rm = getReefMask(pA.x, pA.z);
+      profileCtx.strokeStyle = eA > state.tideLevel ? "#eab308" : (rm > 0.22 ? "#b4723e" : "#38bdf8");
+      profileCtx.lineWidth = rm > 0.22 ? 3.0 : 2.0;
+      profileCtx.beginPath();
+      profileCtx.moveTo(xOf(d2), yOf(eA));
+      profileCtx.lineTo(xOf(d2 + 2), yOf(eB));
+      profileCtx.stroke();
+    }
+
+    // 수면선
+    profileCtx.strokeStyle = "#22d3ee";
+    profileCtx.lineWidth = 1.3;
+    profileCtx.beginPath();
+    profileCtx.moveTo(padL, yTide);
+    profileCtx.lineTo(padL + gw, yTide);
+    profileCtx.stroke();
+
+    // 드론 타겟 거리 마커 (기본 95m 물골)
+    var txz = bearDistToXZ(AX, AZ, state.targetBear, state.targetDist);
+    var tEl = sampleElev(txz.x, txz.z);
+    var txPx = xOf(state.targetDist), tyPx = yOf(tEl);
+    profileCtx.strokeStyle = "#facc15";
+    profileCtx.setLineDash([3, 3]);
+    profileCtx.beginPath();
+    profileCtx.moveTo(txPx, padT);
+    profileCtx.lineTo(txPx, tyPx);
+    profileCtx.stroke();
+    profileCtx.setLineDash([]);
+    profileCtx.fillStyle = "#f97316";
+    profileCtx.beginPath();
+    profileCtx.arc(txPx, tyPx, 4, 0, Math.PI * 2);
+    profileCtx.fill();
+
+    profileCtx.fillStyle = "#fde047";
+    profileCtx.font = "800 10px -apple-system, sans-serif";
+    profileCtx.textAlign = "center";
+    profileCtx.fillText("🛸 " + state.targetDist + "m (" + tEl.toFixed(1) + "m)", clamp(txPx, padL + 42, padL + gw - 42), padT + 10);
+
+    // 거리 눈금
+    profileCtx.fillStyle = "#94a3b8";
+    profileCtx.font = "700 9.5px -apple-system, sans-serif";
+    var dTicks = [0, 50, 95, 135];
+    for (var ti = 0; ti < dTicks.length; ti++) {
+      profileCtx.fillText(dTicks[ti] + "m", xOf(dTicks[ti]), ph - 5);
+    }
+  }
+
+  /* =======================================================================
+     12. 우측 하단 HUD & 상단 시뮬레이션/휠탐색 배너 동기화
+     ======================================================================= */
+  function setHudValues(title, wx, wz, subTxt, noteTxt) {
+    var el = sampleElev(wx, wz);
+    var realDep = state.tideLevel - el;
+    var bd = xzToBearDist(AX, AZ, wx, wz);
+    var fl = getFlow(wx, wz);
+
+    document.getElementById("hud-pt").textContent = title;
+    if (el >= 0) {
+      document.getElementById("hud-base").textContent = "육상 고도 +" + el.toFixed(1) + "m";
+    } else {
+      document.getElementById("hud-base").textContent = "기준 수심 " + el.toFixed(1) + "m";
+    }
+    document.getElementById("hud-real").textContent = realDep > 0
+      ? ("조위 반영 실수심 " + realDep.toFixed(1) + "m")
+      : ("간출 노출 +" + (-realDep).toFixed(1) + "m");
+    document.getElementById("hud-bd").textContent = pad3(bd.deg) + "° · " + bd.dist.toFixed(0) + "m";
+    document.getElementById("hud-sub").textContent = subTxt;
+    var dirName = state.tideMode === "flood" ? "들물 000°" : "날물 135°";
+    document.getElementById("hud-flow").textContent = "국지 유속 " + fl.knots.toFixed(2) + " kt (" + dirName + ")";
+    document.getElementById("hud-note").textContent = noteTxt;
+  }
+
+  function refreshHud() {
+    if (state.wheelHeld) {
+      var wx = clamp(state.camTx, WORLD_MIN, WORLD_MAX);
+      var wz = clamp(state.camTz, WORLD_MIN, WORLD_MAX);
+      var wel = sampleElev(wx, wz);
+      var wrm = getReefMask(wx, wz);
+      var sub = wel > state.tideLevel ? "해안 암반 (Land)" : (wrm > 0.25 ? "암갈색 수중여 (R)" : "암반·사니질 물골 (R/S)");
+      setHudValues("🖱️ 휠 자유탐색 (" + wx.toFixed(0) + "m, " + wz.toFixed(0) + "m)", wx, wz, sub,
+        wrm > 0.25 ? "암갈색 입체 수중여 브레이크라인" : "실시간 초점 수심 · 조류 유속 스캔");
+      return;
+    }
+    if (state.sonarPin && (performance.now() - state.sonarPin.time < 4800)) {
+      var sp = state.sonarPin;
+      var rm = getReefMask(sp.x, sp.z);
+      var sSub = sp.elev > state.tideLevel ? "해안 암반 (Land)" : (rm > 0.25 ? "암갈색 수중여 (R)" : "암반·사니질 (R/S)");
+      setHudValues("📡 지정 좌표 실측 (" + sp.x.toFixed(0) + "m, " + sp.z.toFixed(0) + "m)", sp.x, sp.z, sSub,
+        rm > 0.25 ? "암갈색 수중여 경사면 은신처" : "수중 지형 정밀 측심 완료");
+      return;
+    }
+    for (var i = 0; i < tacticalPoints.length; i++) {
+      if (tacticalPoints[i].id === state.activePointId) {
+        var pt = tacticalPoints[i];
+        setHudValues(pt.fullTitle, pt.x, pt.z, pt.sub, pt.note);
+        return;
+      }
+    }
+    var tg = bearDistToXZ(AX, AZ, state.targetBear, state.targetDist);
+    var trm = getReefMask(tg.x, tg.z);
+    setHudValues("🛸 드론 타겟 (" + pad3(state.targetBear) + "°·" + state.targetDist + "m)", tg.x, tg.z,
+      trm > 0.25 ? "암갈색 수중여 (R)" : "암반·사니질 물골 (R/S)", "드론 원투 미끼 직공 조준점");
+  }
+
+  function refreshSimBanner() {
+    var bar = document.getElementById("sim-bar");
+    var txt = document.getElementById("sim-status-txt");
+    var replayBtn = document.getElementById("btn-sim-replay");
+
+    if (state.wheelHeld) {
+      bar.classList.add("visible");
+      replayBtn.style.display = "none";
+      var wx = clamp(state.camTx, WORLD_MIN, WORLD_MAX);
+      var wz = clamp(state.camTz, WORLD_MIN, WORLD_MAX);
+      var bd = xzToBearDist(AX, AZ, wx, wz);
+      var el = sampleElev(wx, wz);
+      var rd = state.tideLevel - el;
+      var act = state.wheelAction === "orbit" ? "🔄 휠 3D회전" : (state.wheelAction === "elev" ? "↕️ 휠 수직고도" : "✋ 휠 자유이동");
+      txt.textContent = act + " · 방위 " + pad3(bd.deg) + "° · " + bd.dist.toFixed(0) + "m · " +
+        (rd > 0 ? ("실수심 " + rd.toFixed(1) + "m") : ("육상 +" + el.toFixed(1) + "m")) + " [Shift: 회전/이동 | 더블휠: 원복]";
+      return;
+    }
+
+    if (state.simMode === "drone") {
+      bar.classList.add("visible");
+      replayBtn.style.display = "inline-block";
+      var df = evalDrone(state.simTime);
+      txt.textContent = "🛸 " + df.title;
+    } else if (state.simMode === "drift") {
+      bar.classList.add("visible");
+      replayBtn.style.display = "inline-block";
+      var ff = evalDrift(state.simTime);
+      txt.textContent = "🎯 " + ff.title;
+    } else {
+      bar.classList.remove("visible");
+    }
+  }
+
+  /* =======================================================================
+     13. UI 이벤트 바인딩 & 마우스 휠 누름 자유 시뮬레이션 컨트롤러
+     ======================================================================= */
+  function setWaterOpacity(val) {
+    state.waterOpacity = clamp(Math.round(val), 0, 100);
+    document.getElementById("sl-op").value = state.waterOpacity;
+    document.getElementById("lbl-op").textContent = state.waterOpacity + "%";
+    var chips = document.querySelectorAll(".chip-btn[data-op]");
+    for (var i = 0; i < chips.length; i++) {
+      chips[i].classList.toggle("active", parseInt(chips[i].getAttribute("data-op"), 10) === state.waterOpacity);
+    }
+  }
+
+  function setTidePreset(mode) {
+    state.tideMode = mode;
+    if (mode === "flood") {
+      state.tideDir = 0;    // 들물 000° (북류)
+      state.tideLevel = 0.4;
+    } else {
+      state.tideDir = 135;  // 날물 135° (남동류)
+      state.tideLevel = -0.4;
+    }
+    document.getElementById("pill-flood").classList.toggle("active", mode === "flood");
+    document.getElementById("pill-ebb").classList.toggle("active", mode === "ebb");
+    document.getElementById("sl-tide").value = state.tideLevel;
+    document.getElementById("lbl-tide").textContent = (state.tideLevel >= 0 ? "+" : "") + state.tideLevel.toFixed(1) + "m";
+    refreshHud();
+  }
+
+  function setSimMode(mode) {
+    state.simMode = (state.simMode === mode) ? "none" : mode;
+    state.simTime = 0;
+    var isDrone = state.simMode === "drone";
+    var isDrift = state.simMode === "drift";
+    document.getElementById("pill-drone").classList.toggle("active", isDrone);
+    document.getElementById("cta-drone").classList.toggle("active", isDrone);
+    document.getElementById("cta-drone").textContent = isDrone ? "⏹ 드론 물골 투하 중지" : "🛸 드론 물골 미끼 투하 시작";
+    document.getElementById("pill-drift").classList.toggle("active", isDrift);
+    document.getElementById("cta-drift").classList.toggle("active", isDrift);
+    document.getElementById("cta-drift").textContent = isDrift ? "⏹ 찌 흘림 공략 중지" : "🎯 찌 흘림 공략 시작";
+    refreshSimBanner();
+  }
+
+  function syncDroneTarget(bear, dist) {
+    state.targetBear = clamp(Math.round(bear), 40, 125);
+    state.targetDist = clamp(Math.round(dist), 45, 135);
+    document.getElementById("sl-bear").value = state.targetBear;
+    document.getElementById("sl-dist").value = state.targetDist;
+    document.getElementById("lbl-bear").textContent = pad3(state.targetBear) + "°";
+    document.getElementById("lbl-dist").textContent = state.targetDist + "m";
+    document.getElementById("lbl-chk-aim").textContent = pad3(state.targetBear) + "° 조준선";
+    document.getElementById("pill-drone").textContent = "🛸 드론 투하 " + state.targetBear + "°·" + state.targetDist + "m";
+    document.getElementById("prof-title").textContent = "📐 " + pad3(state.targetBear) + "° 조준선 수중단면도 (발판 0m → " + state.targetDist + "m 타겟 → 140m)";
+    state.activePointId = (state.targetBear === 80 && state.targetDist === 95) ? "p2" : "";
+    refreshHud();
+  }
+
+  function setCamPreset(mode) {
+    state.camPreset = mode;
+    state.resetAnim = null;
+    state.velTx = 0; state.velTy = 0; state.velTz = 0;
+    state.velYaw = 0; state.velPitch = 0;
+    state.focalMoved = false;
+    document.getElementById("btn-v-iso").classList.toggle("active", mode === "iso");
+    document.getElementById("btn-v-top").classList.toggle("active", mode === "top");
+    document.getElementById("btn-v-angler").classList.toggle("active", mode === "angler");
+    if (mode === "iso") {
+      state.camTx = -18; state.camTy = -1.2; state.camTz = 6;
+      state.camYaw = -0.68; state.camPitch = 0.62; state.baseDist = 282; state.camZoom = 1.0;
+    } else if (mode === "top") {
+      state.camTx = -12; state.camTy = -1.0; state.camTz = 4;
+      state.camYaw = 0.0; state.camPitch = 1.47; state.baseDist = 322; state.camZoom = 1.0;
+    } else if (mode === "angler") {
+      state.camTx = -22; state.camTy = -1.0; state.camTz = 8;
+      state.camYaw = -1.38; state.camPitch = 0.25; state.baseDist = 134; state.camZoom = 1.0;
+    }
+    updateCamera();
+    refreshHud();
+  }
+
+  function smoothResetCamera() {
+    state.camFollow = false;
+    document.getElementById("btn-cam-follow").classList.remove("active");
+    document.getElementById("btn-v-iso").classList.add("active");
+    document.getElementById("btn-v-top").classList.remove("active");
+    document.getElementById("btn-v-angler").classList.remove("active");
+    state.velTx = 0; state.velTy = 0; state.velTz = 0;
+    state.velYaw = 0; state.velPitch = 0;
+    state.resetAnim = {
+      tx: 0, ty: 0, tz: 0,
+      yaw: -0.68, pitch: 0.62, baseDist: 282, zoom: 1.0
+    };
+  }
+
+  // 상단 버튼 이벤트
+  document.getElementById("btn-map-sat").addEventListener("click", function() {
+    state.mapMode = "sat";
+    this.classList.add("active");
+    document.getElementById("btn-map-enc").classList.remove("active");
+  });
+  document.getElementById("btn-map-enc").addEventListener("click", function() {
+    state.mapMode = "enc";
+    this.classList.add("active");
+    document.getElementById("btn-map-sat").classList.remove("active");
+  });
+
+  document.getElementById("pill-drift").addEventListener("click", function() { setSimMode("drift"); });
+  document.getElementById("cta-drift").addEventListener("click", function() { setSimMode("drift"); });
+  document.getElementById("pill-drone").addEventListener("click", function() { setSimMode("drone"); });
+  document.getElementById("cta-drone").addEventListener("click", function() { setSimMode("drone"); });
+  document.getElementById("btn-sim-replay").addEventListener("click", function() { state.simTime = 0; });
+
+  document.getElementById("pill-flood").addEventListener("click", function() { setTidePreset("flood"); });
+  document.getElementById("pill-ebb").addEventListener("click", function() { setTidePreset("ebb"); });
+
+  document.getElementById("pill-flow").addEventListener("click", function() {
+    state.showFlow = !state.showFlow;
+    this.classList.toggle("active", state.showFlow);
+    this.textContent = state.showFlow ? "조류 ON 0.5kt" : "조류 OFF";
+    document.getElementById("chk-flow").checked = state.showFlow;
+  });
+  document.getElementById("pill-grid").addEventListener("click", function() {
+    state.showGrid = !state.showGrid;
+    this.classList.toggle("active", state.showGrid);
+    this.textContent = state.showGrid ? "격자 ON" : "격자 OFF";
+    document.getElementById("chk-grid").checked = state.showGrid;
+  });
+  document.getElementById("pill-angler").addEventListener("click", function() {
+    state.showAngler = !state.showAngler;
+    this.classList.toggle("active", state.showAngler);
+    document.getElementById("chk-angler").checked = state.showAngler;
+  });
+
+  document.getElementById("pill-wheel").addEventListener("click", function() {
+    state.wheelMode = state.wheelMode === "pan" ? "orbit" : "pan";
+    var isOrb = state.wheelMode === "orbit";
+    this.textContent = isOrb ? "🖱️ 휠누름: 3D회전" : "🖱️ 휠누름: 자유이동";
+    this.classList.toggle("mode-orbit", isOrb);
+  });
+
+  document.getElementById("compass-reset").addEventListener("click", smoothResetCamera);
+  document.getElementById("btn-reset-cam").addEventListener("click", smoothResetCamera);
+
+  // 전체화면 (.pseudo-fs 폴백 지원)
+  document.getElementById("btn-fs").addEventListener("click", function() {
+    if (document.fullscreenElement) {
+      document.exitFullscreen();
+      root.classList.remove("pseudo-fs");
+    } else if (root.classList.contains("pseudo-fs")) {
+      root.classList.remove("pseudo-fs");
+    } else if (root.requestFullscreen) {
+      root.requestFullscreen().catch(function() {
+        root.classList.toggle("pseudo-fs");
+        resize();
+      });
+    } else {
+      root.classList.toggle("pseudo-fs");
+    }
+    setTimeout(resize, 60);
+  });
+
+  // 좌측 패널 접기/펼치기 (모바일 자동 접힘)
+  var ctrlPanel = document.getElementById("ctrl-panel");
+  function setPanelCollapsed(col) {
+    ctrlPanel.classList.toggle("collapsed", col);
+    document.getElementById("ctrl-title").textContent = col ? "⚙️ 제어 열기" : "⚙️ 제어 닫기";
+    document.getElementById("ctrl-arrow").textContent = col ? "▸" : "▾";
+  }
+  document.getElementById("ctrl-toggle").addEventListener("click", function() {
+    setPanelCollapsed(!ctrlPanel.classList.contains("collapsed"));
+  });
+  if ((window.innerWidth || 960) < 768) setPanelCollapsed(true);
+
+  document.getElementById("btn-v-iso").addEventListener("click", function() { setCamPreset("iso"); });
+  document.getElementById("btn-v-top").addEventListener("click", function() { setCamPreset("top"); });
+  document.getElementById("btn-v-angler").addEventListener("click", function() { setCamPreset("angler"); });
+  document.getElementById("btn-zoom-in").addEventListener("click", function() { state.camZoom = clamp(state.camZoom * 1.18, 0.48, 3.20); });
+  document.getElementById("btn-zoom-out").addEventListener("click", function() { state.camZoom = clamp(state.camZoom / 1.18, 0.48, 3.20); });
+
+  document.getElementById("sl-bear").addEventListener("input", function() { syncDroneTarget(parseFloat(this.value), state.targetDist); });
+  document.getElementById("sl-dist").addEventListener("input", function() { syncDroneTarget(state.targetBear, parseFloat(this.value)); });
+  document.getElementById("btn-drone-def").addEventListener("click", function() {
+    syncDroneTarget(80, 95);
+    if (state.simMode !== "drone") setSimMode("drone");
+    else state.simTime = 0;
+  });
+  document.getElementById("btn-cam-follow").addEventListener("click", function() {
+    state.camFollow = !state.camFollow;
+    this.classList.toggle("active", state.camFollow);
+  });
+
+  document.getElementById("sl-op").addEventListener("input", function() { setWaterOpacity(parseFloat(this.value)); });
+  var opChips = document.querySelectorAll(".chip-btn[data-op]");
+  for (var ci2 = 0; ci2 < opChips.length; ci2++) {
+    opChips[ci2].addEventListener("click", function() {
+      setWaterOpacity(parseInt(this.getAttribute("data-op"), 10));
+    });
+  }
+
+  document.getElementById("sl-tide").addEventListener("input", function() {
+    state.tideLevel = parseFloat(this.value);
+    document.getElementById("lbl-tide").textContent = (state.tideLevel >= 0 ? "+" : "") + state.tideLevel.toFixed(1) + "m";
+    refreshHud();
+  });
+
+  // 2x4 체크박스
+  function bindChk(id, prop, cb) {
+    document.getElementById(id).addEventListener("change", function() {
+      state[prop] = this.checked;
+      if (cb) cb(this.checked);
+    });
+  }
+  bindChk("chk-grid", "showGrid", function(v) {
+    var p = document.getElementById("pill-grid");
+    p.classList.toggle("active", v);
+    p.textContent = v ? "격자 ON" : "격자 OFF";
+  });
+  bindChk("chk-contour", "showContours");
+  bindChk("chk-flow", "showFlow", function(v) {
+    var p = document.getElementById("pill-flow");
+    p.classList.toggle("active", v);
+    p.textContent = v ? "조류 ON 0.5kt" : "조류 OFF";
+  });
+  bindChk("chk-aim", "showAim");
+  bindChk("chk-angler", "showAngler", function(v) {
+    document.getElementById("pill-angler").classList.toggle("active", v);
+  });
+  bindChk("chk-badges", "showBadges");
+  bindChk("chk-fish", "showFish");
+  bindChk("chk-dpath", "showDronePath");
+
+  // 접이식 단면도
+  document.getElementById("btn-prof-open").addEventListener("click", function() {
+    state.profileOpen = true;
+    this.style.display = "none";
+    document.getElementById("prof-drawer").classList.add("open");
+  });
+  document.getElementById("btn-prof-close").addEventListener("click", function() {
+    state.profileOpen = false;
+    document.getElementById("prof-drawer").classList.remove("open");
+    document.getElementById("btn-prof-open").style.display = "inline-flex";
+  });
+
+  /* =======================================================================
+     14. 마우스 휠 누름 자유 시뮬레이션 (e.button === 1) & 터치 제스처
+     ======================================================================= */
+  var ptr = { down: false, btn: 0, act: "orbit", lx: 0, ly: 0, moved: 0, t0: 0, pinch: 0, mx: 0, my: 0 };
+  var lastTouchMs = 0, lastMidMs = 0;
+
+  // 브라우저 기본 휠 클릭 자동스크롤 커서 원천 차단
+  root.addEventListener("mousedown", function(e) {
+    if (e.button === 1) e.preventDefault();
+  }, { passive: false });
+  root.addEventListener("auxclick", function(e) {
+    if (e.button === 1) e.preventDefault();
+  }, { passive: false });
+  canvas.addEventListener("contextmenu", function(e) { e.preventDefault(); });
+
+  function resolveWheelAction(e) {
+    if (e.altKey || e.ctrlKey) return "elev";
+    if (state.wheelMode === "pan") return e.shiftKey ? "orbit" : "pan";
+    return e.shiftKey ? "pan" : "orbit";
+  }
+
+  function syncWheelCursor() {
+    canvas.classList.toggle("wheel-pan", state.wheelHeld && state.wheelAction === "pan");
+    canvas.classList.toggle("wheel-orbit", state.wheelHeld && state.wheelAction !== "pan");
+    document.getElementById("pill-wheel").classList.toggle("holding", state.wheelHeld);
+  }
+
+  function applyFreePan(dxPx, dyPx, prevSx, prevSy, curSx, curSy) {
+    state.resetAnim = null;
+    if (state.camFollow) {
+      state.camFollow = false;
+      document.getElementById("btn-cam-follow").classList.remove("active");
+    }
+    var w0 = (prevSx !== undefined && state.camPitch > 0.25) ? screenToPlaneXZ(prevSx, prevSy, state.tideLevel) : null;
+    var w1 = (curSx !== undefined && state.camPitch > 0.25) ? screenToPlaneXZ(curSx, curSy, state.tideLevel) : null;
+    var dWx = 0, dWz = 0;
+    if (w0 && w1 && Math.abs(w0.x - w1.x) < 110 && Math.abs(w0.z - w1.z) < 110) {
+      dWx = w0.x - w1.x;
+      dWz = w0.z - w1.z;
+    } else {
+      updateCamera();
+      var sc = state.camDist / Math.max(250, focal);
+      var rx = camRight.x, rz = camRight.z;
+      var fx = -rz, fz = rx;
+      var pb = 1.0 / Math.max(0.32, Math.sin(state.camPitch));
+      dWx = (-dxPx * rx + dyPx * fx * pb) * sc;
+      dWz = (-dxPx * rz + dyPx * fz * pb) * sc;
+    }
+    state.camTx = clamp(state.camTx + dWx, -162, 162);
+    state.camTz = clamp(state.camTz + dWz, -162, 162);
+    state.velTx = clamp(dWx * 0.42, -8.5, 8.5);
+    state.velTz = clamp(dWz * 0.42, -8.5, 8.5);
+    state.focalMoved = true;
+  }
+
+  function handleTap(clientX, clientY) {
+    var rect = canvas.getBoundingClientRect();
+    var sx = clientX - rect.left, sy = clientY - rect.top;
+
+    for (var i = badgeBoxes.length - 1; i >= 0; i--) {
+      var b = badgeBoxes[i];
+      if (sx >= b.x - 4 && sx <= b.x + b.w + 4 && sy >= b.y - 4 && sy <= b.y + b.h + 4) {
+        state.activePointId = b.pt.id;
+        state.sonarPin = null;
+        var bd = xzToBearDist(AX, AZ, b.pt.x, b.pt.z);
+        syncDroneTarget(bd.deg, bd.dist);
+        state.activePointId = b.pt.id;
+        refreshHud();
+        return;
+      }
+    }
+    var hit = raycastTerrain(sx, sy);
+    if (hit) {
+      state.sonarPin = { x: hit.x, z: hit.z, elev: hit.elev, time: performance.now() };
+      refreshHud();
+    }
+  }
+
+  canvas.addEventListener("mousedown", function(e) {
+    if (Date.now() - lastTouchMs < 400) return;
+    if (e.button === 1) {
+      e.preventDefault();
+      var now = Date.now();
+      if (now - lastMidMs < 320) {
+        lastMidMs = 0;
+        ptr.down = false;
+        state.wheelHeld = false;
+        syncWheelCursor();
+        smoothResetCamera();
+        refreshSimBanner();
+        return;
+      }
+      lastMidMs = now;
+      ptr.down = true; ptr.btn = 1;
+      ptr.act = resolveWheelAction(e);
+      ptr.lx = e.clientX; ptr.ly = e.clientY; ptr.moved = 0; ptr.t0 = now;
+      state.resetAnim = null;
+      state.velTx = 0; state.velTy = 0; state.velTz = 0;
+      state.velYaw = 0; state.velPitch = 0;
+      state.wheelHeld = true;
+      state.wheelAction = ptr.act;
+      syncWheelCursor();
+      refreshHud();
+      refreshSimBanner();
+      return;
+    }
+    if (e.button === 0 || e.button === 2) {
+      if (e.button === 2) e.preventDefault();
+      ptr.down = true; ptr.btn = e.button;
+      ptr.act = (e.button === 2 || (e.button === 0 && e.shiftKey)) ? "pan" : "orbit";
+      ptr.lx = e.clientX; ptr.ly = e.clientY; ptr.moved = 0; ptr.t0 = Date.now();
+      state.resetAnim = null;
+      state.velTx = 0; state.velTz = 0; state.velYaw = 0; state.velPitch = 0;
+    }
+  }, { passive: false });
+
+  window.addEventListener("mousemove", function(e) {
+    if (!ptr.down || Date.now() - lastTouchMs < 400) return;
+    if (ptr.btn === 1) {
+      if (e.buttons !== undefined && (e.buttons & 4) === 0) {
+        ptr.down = false;
+        state.wheelHeld = false;
+        syncWheelCursor();
+        refreshHud();
+        refreshSimBanner();
+        return;
+      }
+      ptr.act = resolveWheelAction(e);
+      state.wheelAction = ptr.act;
+      syncWheelCursor();
+    }
+
+    var dx = e.clientX - ptr.lx, dy = e.clientY - ptr.ly;
+    var rect = canvas.getBoundingClientRect();
+    var psx = ptr.lx - rect.left, psy = ptr.ly - rect.top;
+    var csx = e.clientX - rect.left, csy = e.clientY - rect.top;
+    ptr.lx = e.clientX; ptr.ly = e.clientY;
+    ptr.moved += Math.sqrt(dx * dx + dy * dy);
+
+    if (ptr.act === "pan") {
+      applyFreePan(dx, dy, psx, psy, csx, csy);
+    } else if (ptr.act === "elev") {
+      state.resetAnim = null;
+      var dTy = dy * 0.045;
+      state.camTy = clamp(state.camTy + dTy, -14, 14);
+      state.velTy = clamp(dTy * 0.35, -1.2, 1.2);
+      state.focalMoved = true;
+    } else {
+      state.resetAnim = null;
+      var dY = -dx * 0.0065, dP = dy * 0.0055;
+      state.camYaw += dY;
+      state.camPitch = clamp(state.camPitch + dP, 0.14, 1.48);
+      state.velYaw = clamp(dY * 0.38, -0.08, 0.08);
+      state.velPitch = clamp(dP * 0.38, -0.06, 0.06);
+    }
+    if (state.wheelHeld) {
+      refreshHud();
+      refreshSimBanner();
+    }
+  });
+
+  window.addEventListener("mouseup", function(e) {
+    if (!ptr.down) return;
+    var wasBtn = ptr.btn, mv = ptr.moved, dt = Date.now() - ptr.t0;
+    ptr.down = false;
+    if (wasBtn === 1) {
+      state.wheelHeld = false;
+      syncWheelCursor();
+      refreshHud();
+      refreshSimBanner();
+      return;
+    }
+    if (Date.now() - lastTouchMs < 400) return;
+    if (wasBtn === 0 && mv < 9 && dt < 350) {
+      state.velYaw = 0; state.velPitch = 0;
+      handleTap(e.clientX, e.clientY);
+    }
+  });
+
+  // 커서 중심 스마트 휠 스크롤 줌
+  canvas.addEventListener("wheel", function(e) {
+    e.preventDefault();
+    state.resetAnim = null;
+    var rect = canvas.getBoundingClientRect();
+    var sx = e.clientX - rect.left, sy = e.clientY - rect.top;
+    var wBefore = screenToPlaneXZ(sx, sy, state.tideLevel);
+    var zf = e.deltaY < 0 ? 1.11 : (1 / 1.11);
+    var oldZ = state.camZoom;
+    var newZ = clamp(oldZ * zf, 0.48, 3.20);
+    if (Math.abs(newZ - oldZ) > 1e-4) {
+      state.camZoom = newZ;
+      updateCamera();
+      var wAfter = screenToPlaneXZ(sx, sy, state.tideLevel);
+      if (wBefore && wAfter) {
+        var sw = e.deltaY < 0 ? 0.62 : 0.32;
+        state.camTx = clamp(state.camTx + (wBefore.x - wAfter.x) * sw, -162, 162);
+        state.camTz = clamp(state.camTz + (wBefore.z - wAfter.z) * sw, -162, 162);
+        state.focalMoved = true;
+      }
+      if (state.wheelHeld) {
+        refreshHud();
+        refreshSimBanner();
+      }
+    }
+  }, { passive: false });
+
+  // 모바일 1손가락 회전 + 탭 / 2손가락 패닝 + 핀치 줌
+  canvas.addEventListener("touchstart", function(e) {
+    state.resetAnim = null;
+    state.velTx = 0; state.velTz = 0; state.velYaw = 0; state.velPitch = 0;
+    if (e.touches.length === 1) {
+      ptr.down = true;
+      ptr.lx = e.touches[0].clientX; ptr.ly = e.touches[0].clientY;
+      ptr.moved = 0; ptr.t0 = Date.now();
+    } else if (e.touches.length === 2) {
+      var dx = e.touches[0].clientX - e.touches[1].clientX;
+      var dy = e.touches[0].clientY - e.touches[1].clientY;
+      ptr.pinch = Math.sqrt(dx * dx + dy * dy);
+      ptr.mx = (e.touches[0].clientX + e.touches[1].clientX) * 0.5;
+      ptr.my = (e.touches[0].clientY + e.touches[1].clientY) * 0.5;
+      ptr.moved = 999;
+    }
+  }, { passive: true });
+
+  canvas.addEventListener("touchmove", function(e) {
+    if (e.cancelable) e.preventDefault();
+    if (e.touches.length === 1 && ptr.down) {
+      var dx = e.touches[0].clientX - ptr.lx;
+      var dy = e.touches[0].clientY - ptr.ly;
+      ptr.lx = e.touches[0].clientX; ptr.ly = e.touches[0].clientY;
+      ptr.moved += Math.sqrt(dx * dx + dy * dy);
+      state.camYaw -= dx * 0.0068;
+      state.camPitch = clamp(state.camPitch + dy * 0.0058, 0.14, 1.48);
+    } else if (e.touches.length === 2) {
+      var dx2 = e.touches[0].clientX - e.touches[1].clientX;
+      var dy2 = e.touches[0].clientY - e.touches[1].clientY;
+      var d = Math.sqrt(dx2 * dx2 + dy2 * dy2);
+      if (ptr.pinch > 10 && d > 10) {
+        state.camZoom = clamp(state.camZoom * (d / ptr.pinch), 0.48, 3.20);
+      }
+      ptr.pinch = d;
+      var nmx = (e.touches[0].clientX + e.touches[1].clientX) * 0.5;
+      var nmy = (e.touches[0].clientY + e.touches[1].clientY) * 0.5;
+      var rect = canvas.getBoundingClientRect();
+      applyFreePan(nmx - ptr.mx, nmy - ptr.my, ptr.mx - rect.left, ptr.my - rect.top, nmx - rect.left, nmy - rect.top);
+      ptr.mx = nmx; ptr.my = nmy;
+    }
+  }, { passive: false });
+
+  canvas.addEventListener("touchend", function(e) {
+    lastTouchMs = Date.now();
+    if (e.touches.length === 0 && ptr.down) {
+      ptr.down = false;
+      if (ptr.moved < 10 && lastTouchMs - ptr.t0 < 350 && e.changedTouches.length > 0) {
+        handleTap(e.changedTouches[0].clientX, e.changedTouches[0].clientY);
+      }
+    }
+  }, { passive: true });
+
+  /* =======================================================================
+     15. 리사이즈 & 메인 애니메이션 루프 시작
+     ======================================================================= */
+  function resize() {
+    W = Math.max(320, root.clientWidth || window.innerWidth || 960);
+    H = Math.max(300, root.clientHeight || window.innerHeight || 600);
+    dpr = Math.min(window.devicePixelRatio || 1, 1.6);
+    canvas.width = Math.floor(W * dpr);
+    canvas.height = Math.floor(H * dpr);
+    updateCamera();
+  }
+  window.addEventListener("resize", resize);
+  resize();
+  refreshHud();
+
+  var prevMs = performance.now();
+  function animate(nowMs) {
+    var dt = clamp((nowMs - prevMs) * 0.001, 0.001, 0.08);
+    prevMs = nowMs;
+
+    if (state.simMode !== "none") {
+      state.simTime += dt;
+      refreshSimBanner();
+    }
+
+    // 부드러운 원복 보간 또는 마우스 휠 해제 후 관성 감쇠
+    if (state.resetAnim) {
+      var ra = state.resetAnim;
+      var k = 1.0 - Math.pow(0.0015, dt);
+      state.camTx = lerp(state.camTx, ra.tx, k);
+      state.camTy = lerp(state.camTy, ra.ty, k);
+      state.camTz = lerp(state.camTz, ra.tz, k);
+      state.camYaw = lerp(state.camYaw, ra.yaw, k);
+      state.camPitch = lerp(state.camPitch, ra.pitch, k);
+      state.baseDist = lerp(state.baseDist, ra.baseDist, k);
+      state.camZoom = lerp(state.camZoom, ra.zoom, k);
+      if (Math.abs(state.camTx - ra.tx) < 0.08 && Math.abs(state.camTz - ra.tz) < 0.08 && Math.abs(state.camZoom - ra.zoom) < 0.005) {
+        state.camTx = ra.tx; state.camTy = ra.ty; state.camTz = ra.tz;
+        state.camYaw = ra.yaw; state.camPitch = ra.pitch;
+        state.baseDist = ra.baseDist; state.camZoom = ra.zoom;
+        state.focalMoved = false;
+        state.resetAnim = null;
+        refreshHud();
+      }
+    } else if (!ptr.down) {
+      var damp = Math.pow(0.035, dt);
+      if (Math.abs(state.velTx) > 0.002 || Math.abs(state.velTz) > 0.002) {
+        state.camTx = clamp(state.camTx + state.velTx, -162, 162);
+        state.camTz = clamp(state.camTz + state.velTz, -162, 162);
+        state.velTx *= damp; state.velTz *= damp;
+      } else { state.velTx = 0; state.velTz = 0; }
+      if (Math.abs(state.velTy) > 0.001) {
+        state.camTy = clamp(state.camTy + state.velTy, -14, 14);
+        state.velTy *= damp;
+      } else { state.velTy = 0; }
+      if (Math.abs(state.velYaw) > 0.0002 || Math.abs(state.velPitch) > 0.0002) {
+        state.camYaw += state.velYaw;
+        state.camPitch = clamp(state.camPitch + state.velPitch, 0.14, 1.48);
+        state.velYaw *= damp; state.velPitch *= damp;
+      } else { state.velYaw = 0; state.velPitch = 0; }
+    }
+
+    ctx.save();
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    renderScene(nowMs);
+    ctx.restore();
+
+    renderCompass();
+    renderProfile2D();
+    requestAnimationFrame(animate);
+  }
+  requestAnimationFrame(animate);
+})();
+</script>
+</body>
+</html>
